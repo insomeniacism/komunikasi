@@ -210,43 +210,43 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 	ph, args := placeholders(uris)
 
 	rows, err := r.db.QueryContext(ctx, `SELECT p.id, p.uri, p.url, p.content, p.content_warning, p.visibility,
-		p.in_reply_to, p.created_at, u.username, u.display_name
+		p.in_reply_to, p.is_sensitive, p.created_at, u.username, u.display_name, u.avatar_url
 		FROM posts p JOIN users u ON u.id = p.user_id WHERE p.uri IN (`+ph+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		s := &models.Status{Local: true}
-		var username, display string
+		var username, display, avatar string
 		if err := rows.Scan(&s.ID, &s.URI, &s.URL, &s.Content, &s.ContentWarning, &s.Visibility,
-			&s.InReplyTo, &s.CreatedAt, &username, &display); err != nil {
+			&s.InReplyTo, &s.Sensitive, &s.CreatedAt, &username, &display, &avatar); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		s.Author = models.Author{URI: r.localPrefix + username, Username: username, Acct: username, DisplayName: display, Local: true}
+		s.Author = models.Author{URI: r.localPrefix + username, Username: username, Acct: username, DisplayName: display, Local: true, Avatar: avatar}
 		out[s.URI] = s
 	}
 	rows.Close()
 
 	rows, err = r.db.QueryContext(ctx, `SELECT n.uri, n.url, n.content, n.content_warning, n.visibility, n.in_reply_to,
-		n.published, n.actor, COALESCE(a.preferred_username, ''), COALESCE(a.domain, ''), COALESCE(a.display_name, ''),
-		COALESCE(a.url, '')
+		n.is_sensitive, n.published, n.actor, COALESCE(a.preferred_username, ''), COALESCE(a.domain, ''), COALESCE(a.display_name, ''),
+		COALESCE(a.url, ''), COALESCE(a.avatar_url, '')
 		FROM remote_notes n LEFT JOIN remote_actors a ON a.id = n.actor WHERE n.uri IN (`+ph+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		s := &models.Status{}
-		var actor, username, domain, display, profile string
+		var actor, username, domain, display, profile, avatar string
 		if err := rows.Scan(&s.URI, &s.URL, &s.Content, &s.ContentWarning, &s.Visibility, &s.InReplyTo,
-			&s.CreatedAt, &actor, &username, &domain, &display, &profile); err != nil {
+			&s.Sensitive, &s.CreatedAt, &actor, &username, &domain, &display, &profile, &avatar); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if username == "" {
 			s.Author = fallbackAuthor(actor)
 		} else {
-			s.Author = models.Author{URI: actor, Username: username, Acct: username + "@" + domain, DisplayName: display, URL: profile}
+			s.Author = models.Author{URI: actor, Username: username, Acct: username + "@" + domain, DisplayName: display, URL: profile, Avatar: avatar}
 		}
 		if s.Author.DisplayName == "" {
 			s.Author.DisplayName = s.Author.Username
@@ -266,6 +266,17 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 		found = append(found, k)
 	}
 	fph, fargs := placeholders(found)
+
+	attachments, err := (&MariaAttachmentRepository{db: r.db}).ForStatuses(ctx, found)
+	if err != nil {
+		return nil, err
+	}
+	for uri, s := range out {
+		s.Attachments = attachments[uri]
+		if s.Attachments == nil {
+			s.Attachments = []models.Attachment{}
+		}
+	}
 
 	// Like / boost counts.
 	rows, err = r.db.QueryContext(ctx, `SELECT object, type, COUNT(*) FROM interactions
@@ -349,17 +360,17 @@ func (r *MariaStatusRepository) Authors(ctx context.Context, uris []string) (map
 	}
 	if len(localNames) > 0 {
 		ph, args := placeholders(localNames)
-		rows, err := r.db.QueryContext(ctx, `SELECT username, display_name FROM users WHERE username IN (`+ph+`)`, args...)
+		rows, err := r.db.QueryContext(ctx, `SELECT username, display_name, avatar_url FROM users WHERE username IN (`+ph+`)`, args...)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
-			var name, display string
-			if err := rows.Scan(&name, &display); err != nil {
+			var name, display, avatar string
+			if err := rows.Scan(&name, &display, &avatar); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			out[r.localPrefix+name] = models.Author{URI: r.localPrefix + name, Username: name, Acct: name, DisplayName: display, Local: true}
+			out[r.localPrefix+name] = models.Author{URI: r.localPrefix + name, Username: name, Acct: name, DisplayName: display, Local: true, Avatar: avatar}
 		}
 		rows.Close()
 	}
@@ -377,7 +388,7 @@ func (r *MariaStatusRepository) Authors(ctx context.Context, uris []string) (map
 		if display == "" {
 			display = a.Username
 		}
-		out[u] = models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL}
+		out[u] = models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL, Avatar: a.AvatarURL}
 	}
 	return out, nil
 }
@@ -424,18 +435,18 @@ func (r *MariaStatusRepository) SearchStatuses(ctx context.Context, q string, li
 func (r *MariaStatusRepository) SearchAccounts(ctx context.Context, q string, limit int) ([]models.Author, error) {
 	pattern := "%" + likeEscape(q) + "%"
 	out := make([]models.Author, 0)
-	rows, err := r.db.QueryContext(ctx, `SELECT username, display_name FROM users
+	rows, err := r.db.QueryContext(ctx, `SELECT username, display_name, avatar_url FROM users
 		WHERE suspended_at IS NULL AND (username LIKE ? OR display_name LIKE ?) ORDER BY username LIMIT ?`, pattern, pattern, limit)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var name, display string
-		if err := rows.Scan(&name, &display); err != nil {
+		var name, display, avatar string
+		if err := rows.Scan(&name, &display, &avatar); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		out = append(out, models.Author{URI: r.localPrefix + name, Username: name, Acct: name, DisplayName: display, Local: true})
+		out = append(out, models.Author{URI: r.localPrefix + name, Username: name, Acct: name, DisplayName: display, Local: true, Avatar: avatar})
 	}
 	rows.Close()
 	rows, err = r.db.QueryContext(ctx, `SELECT `+actorCols+` FROM remote_actors
@@ -453,7 +464,7 @@ func (r *MariaStatusRepository) SearchAccounts(ctx context.Context, q string, li
 		if display == "" {
 			display = a.Username
 		}
-		out = append(out, models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL})
+		out = append(out, models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL, Avatar: a.AvatarURL})
 	}
 	return out, rows.Err()
 }

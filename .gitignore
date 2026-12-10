@@ -5,6 +5,9 @@
 *.test
 *.tar.gz
 
+# Uploaded media (local development)
+/media/
+
 # Environment files
 .env
 .env.*

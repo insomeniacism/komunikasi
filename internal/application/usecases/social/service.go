@@ -34,6 +34,7 @@ type Deps struct {
 	Statuses      repositories.StatusRepository
 	Moderation    repositories.ModerationRepository
 	Meta          repositories.MetaRepository
+	Attachments   repositories.AttachmentRepository
 	Fetcher       services.RemoteFetcher
 	Deliverer     services.ActivityDeliverer
 	Cache         services.CacheService

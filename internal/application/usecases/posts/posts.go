@@ -30,12 +30,23 @@ type Publisher interface {
 
 const maxContentWarningRunes = 200
 
+// MediaService links uploads to posts (implemented by the media use case).
+type MediaService interface {
+	Claim(ctx context.Context, userID string, ids []string) ([]models.Attachment, error)
+	Attach(ctx context.Context, ids []string, statusURI string) error
+	DeleteForStatus(ctx context.Context, uri string)
+}
+
 type PostUseCases struct {
 	posts     repositories.PostRepository
 	cache     services.CacheService
 	domain    string
 	publisher Publisher
+	media     MediaService
 }
+
+// SetMedia enables attachments.
+func (uc *PostUseCases) SetMedia(m MediaService) { uc.media = m }
 
 // SetPublisher wires federation; without it posts stay local.
 func (uc *PostUseCases) SetPublisher(p Publisher) { uc.publisher = p }
@@ -55,6 +66,8 @@ type CreatePostInput struct {
 	ReplyToID      string
 	ReplyToURI     string // parent status URI (local or remote)
 	ContentWarning string
+	MediaIDs       []string
+	Sensitive      bool
 }
 
 func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*models.Post, error) {
@@ -62,9 +75,24 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		return nil, domerrors.ErrUnauthorized
 	}
 
+	var attachments []models.Attachment
+	if len(input.MediaIDs) > 0 {
+		if uc.media == nil {
+			return nil, fmt.Errorf("%w: attachments are not enabled", domerrors.ErrValidation)
+		}
+		var err error
+		if attachments, err = uc.media.Claim(ctx, input.Author.ID, input.MediaIDs); err != nil {
+			return nil, err
+		}
+	}
+
 	content := strings.TrimSpace(input.Content)
 	runeCount := len([]rune(content))
-	if runeCount < 1 || runeCount > maxContentRunes {
+	minRunes := 1
+	if len(attachments) > 0 {
+		minRunes = 0
+	}
+	if runeCount < minRunes || runeCount > maxContentRunes {
 		return nil, fmt.Errorf("%w: content must be 1-%d characters", domerrors.ErrValidation, maxContentRunes)
 	}
 
@@ -120,6 +148,8 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		ReplyToID:      replyToID,
 		InReplyTo:      inReplyTo,
 		ContentWarning: cw,
+		Sensitive:      input.Sensitive || cw != "",
+		Attachments:    attachments,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
@@ -132,6 +162,11 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 	}
 	if err := uc.posts.Create(ctx, post); err != nil {
 		return nil, err
+	}
+	if len(attachments) > 0 {
+		if err := uc.media.Attach(ctx, input.MediaIDs, post.URI); err != nil {
+			return nil, err
+		}
 	}
 
 	if uc.cache != nil {
@@ -155,6 +190,9 @@ func (uc *PostUseCases) Delete(ctx context.Context, author *models.User, id stri
 	}
 	if err := uc.posts.Delete(ctx, id); err != nil {
 		return err
+	}
+	if uc.media != nil {
+		uc.media.DeleteForStatus(context.WithoutCancel(ctx), post.URI)
 	}
 	if uc.cache != nil {
 		_ = uc.cache.Delete(ctx, publicTimelineCacheKey)

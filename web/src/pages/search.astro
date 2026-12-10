@@ -42,7 +42,7 @@ import Icon from '../components/Icon.astro';
 </Base>
 
 <script>
-  import { $, api, me, parseAcct, esc, colorFor, profilePath, renderStatuses } from '../scripts/app.js';
+  import { $, api, me, parseAcct, esc, avatarHTML, profilePath, renderStatuses } from '../scripts/app.js';
 
   const input = $('search-q');
   const q = new URLSearchParams(location.search).get('q');
@@ -68,7 +68,7 @@ import Icon from '../components/Icon.astro';
         .map(
           (p) =>
             '<a class="person-row" href="' + profilePath(p) + '">' +
-            '<span class="avatar avatar-sm" style="background:' + colorFor(p.acct) + '">' + esc((p.username || '?')[0].toUpperCase()) + '</span>' +
+            avatarHTML(p, 'avatar avatar-sm') +
             '<span class="person-names"><span class="account-display">' + esc(p.display_name || p.username) + '</span>' +
             '<span class="account-handle">@' + esc(p.acct) + '</span></span></a>',
         )

@@ -5,6 +5,7 @@ set -a
 source /etc/komunikasi/.env
 set +a
 : "${WEB_DIST_DIR:=/opt/komunikasi/web/dist}"
-export WEB_DIST_DIR
+: "${MEDIA_DIR:=/opt/komunikasi/media}"
+export WEB_DIST_DIR MEDIA_DIR
 cd /opt/komunikasi
 exec /opt/komunikasi/komunikasi-server

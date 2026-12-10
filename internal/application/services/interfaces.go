@@ -43,3 +43,23 @@ type ActivityDeliverer interface {
 	// PostActivity returns the HTTP status (0 on transport error).
 	PostActivity(ctx context.Context, inbox string, body []byte, signer *Signer) (int, error)
 }
+
+// ProcessedImage is a validated, metadata-free image ready to store.
+type ProcessedImage struct {
+	Data        []byte
+	ContentType string
+	Ext         string
+	Width       int
+	Height      int
+}
+
+// ImageProcessor validates uploads and strips metadata.
+type ImageProcessor interface {
+	Process(data []byte, maxSide int, square bool) (*ProcessedImage, error)
+}
+
+// MediaStore persists uploaded files by name.
+type MediaStore interface {
+	Save(ctx context.Context, name string, data []byte) error
+	Delete(ctx context.Context, name string) error
+}

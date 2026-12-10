@@ -12,6 +12,7 @@ import (
 	"time"
 
 	httpadapter "github.com/insomeniacism/komunikasi/internal/adapters/http"
+	mediauc "github.com/insomeniacism/komunikasi/internal/application/usecases/media"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/posts"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/social"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/users"
@@ -19,6 +20,7 @@ import (
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/config"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/db"
 	fedclient "github.com/insomeniacism/komunikasi/internal/infrastructure/federation"
+	"github.com/insomeniacism/komunikasi/internal/infrastructure/media"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/repositories"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/security"
 )
@@ -74,6 +76,15 @@ func main() {
 		}
 		logger.Warn("federation_dev_insecure_enabled")
 	}
+	mediaStore, err := media.NewLocalStore(cfg.MediaDir)
+	if err != nil {
+		logger.Error("media_dir_unavailable", "dir", cfg.MediaDir, "error", err)
+		os.Exit(1)
+	}
+	attachmentRepo := repositories.NewMariaAttachmentRepository(sqlDB)
+	mediaUC := mediauc.NewUseCases(attachmentRepo, userRepo, mediaStore, media.NewProcessor(), cfg.AppDomain, logger)
+	postUC.SetMedia(mediaUC)
+
 	fedClient := fedclient.NewClient("komunikasi/"+version+" (+https://"+cfg.AppDomain+"/)", cfg.FederationDevInsecure)
 	socialSvc := social.NewService(social.Deps{
 		Users:         userRepo,
@@ -87,6 +98,7 @@ func main() {
 		Statuses:      repositories.NewMariaStatusRepository(sqlDB, "https://"+cfg.AppDomain+"/users/"),
 		Moderation:    repositories.NewMariaModerationRepository(sqlDB),
 		Meta:          repositories.NewMariaMetaRepository(sqlDB),
+		Attachments:   attachmentRepo,
 		Fetcher:       fedClient,
 		Deliverer:     fedClient,
 		Cache:         redisCache,
@@ -106,11 +118,12 @@ func main() {
 		ActivityPub: httpadapter.NewActivityPubController(authUC, postUC, socialSvc, logger, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Instance:    httpadapter.NewInstanceController(authUC, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Social:      httpadapter.NewSocialController(socialSvc, authCtrl),
+		Media:       httpadapter.NewMediaController(mediaUC, socialSvc, authCtrl, cfg.MediaDir, cfg.MediaMaxBytes),
 		Logger:      logger,
 		WebDistDir:  cfg.WebDistDir,
 	})
 
-	go purgeSessions(rootCtx, authUC, logger)
+	go purgeSessions(rootCtx, authUC, mediaUC, logger)
 
 	addr := cfg.AppHost + ":" + cfg.AppPort
 	srv := &http.Server{
@@ -138,7 +151,7 @@ func main() {
 }
 
 // purgeSessions removes expired sessions hourly so the table stays small.
-func purgeSessions(ctx context.Context, auth *users.AuthUseCases, logger *slog.Logger) {
+func purgeSessions(ctx context.Context, auth *users.AuthUseCases, mediaUC *mediauc.UseCases, logger *slog.Logger) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
@@ -146,6 +159,11 @@ func purgeSessions(ctx context.Context, auth *users.AuthUseCases, logger *slog.L
 			logger.Warn("session_purge_failed", "error", err)
 		} else if n > 0 {
 			logger.Info("sessions_purged", "count", n)
+		}
+		if n, err := mediaUC.PurgeOrphans(ctx, 24*time.Hour); err != nil && ctx.Err() == nil {
+			logger.Warn("media_purge_failed", "error", err)
+		} else if n > 0 {
+			logger.Info("orphan_media_purged", "count", n)
 		}
 		select {
 		case <-ctx.Done():

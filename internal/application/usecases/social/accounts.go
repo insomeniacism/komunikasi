@@ -39,7 +39,7 @@ func (s *Service) Account(ctx context.Context, viewer *models.User, acct string,
 	}
 	out := &Account{}
 	if t.User != nil {
-		out.Author = models.Author{URI: t.URI, Username: t.User.Username, Acct: t.User.Username, DisplayName: t.User.DisplayName, Local: true}
+		out.Author = s.localAuthor(t.User)
 		out.Bio = t.User.Bio
 		out.CreatedAt = t.User.CreatedAt
 		out.Locked = t.User.Locked
@@ -129,7 +129,8 @@ func (s *Service) LookupAcct(ctx context.Context, viewer *models.User, acct stri
 		return nil, err
 	}
 	if t.User != nil {
-		return &models.Author{URI: t.URI, Username: t.User.Username, Acct: t.User.Username, DisplayName: t.User.DisplayName, Local: true}, nil
+		a := s.localAuthor(t.User)
+		return &a, nil
 	}
 	a := authorFromRemote(t.Remote)
 	return &a, nil
@@ -217,15 +218,48 @@ func (s *Service) UpdateProfile(ctx context.Context, viewer *models.User, displa
 		}
 		updated.Locked = *locked
 	}
-	s.deliver(ctx, &updated, s.wrap(updated.Username, "Update", s.ActorObject(&updated), []string{asPublic}, nil),
-		s.followerInboxes(ctx, &updated))
+	s.PublishProfile(ctx, &updated)
 	return &updated, nil
+}
+
+// PublishProfile federates the user's current actor document to followers.
+func (s *Service) PublishProfile(ctx context.Context, u *models.User) {
+	s.deliver(ctx, u, s.wrap(u.Username, "Update", s.ActorObject(u), []string{asPublic}, nil), s.followerInboxes(ctx, u))
+}
+
+func (s *Service) localAuthor(u *models.User) models.Author {
+	return models.Author{URI: s.ActorURI(u.Username), Username: u.Username, Acct: u.Username,
+		DisplayName: u.DisplayName, Local: true, Avatar: u.AvatarURL}
+}
+
+// withAttachments loads attachments for local posts that do not have them yet.
+func (s *Service) withAttachments(ctx context.Context, posts ...*models.Post) {
+	if s.Attachments == nil {
+		return
+	}
+	uris := make([]string, 0, len(posts))
+	for _, p := range posts {
+		if p.Attachments == nil {
+			uris = append(uris, p.URI)
+		}
+	}
+	byURI, err := s.Attachments.ForStatuses(ctx, uris)
+	if err != nil {
+		s.Logger.Warn("attachments_load_failed", "error", err)
+		return
+	}
+	for _, p := range posts {
+		if p.Attachments == nil {
+			p.Attachments = byURI[p.URI]
+		}
+	}
 }
 
 // ---- ActivityPub documents for local users ---------------------------------
 
 // NoteDocument is the standalone Note served at a post's URI.
-func (s *Service) NoteDocument(p *models.Post) Activity {
+func (s *Service) NoteDocument(ctx context.Context, p *models.Post) Activity {
+	s.withAttachments(ctx, p)
 	note := s.NoteObject(p)
 	note["@context"] = asContext
 	return note
@@ -237,6 +271,7 @@ func (s *Service) OutboxItems(ctx context.Context, u *models.User, limit int) ([
 	if err != nil {
 		return nil, err
 	}
+	s.withAttachments(ctx, posts...)
 	out := make([]Activity, 0, len(posts))
 	for _, p := range posts {
 		note := s.NoteObject(p)

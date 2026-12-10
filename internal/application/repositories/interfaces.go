@@ -14,6 +14,25 @@ type UserRepository interface {
 	Count(ctx context.Context) (int, error)
 	UpdateProfile(ctx context.Context, id, displayName, bio string, updatedAt time.Time) error
 	SetLocked(ctx context.Context, id string, locked bool) error
+	SetAvatar(ctx context.Context, id, url string) error
+}
+
+// AttachmentRepository stores media metadata for local uploads and remote notes.
+type AttachmentRepository interface {
+	Create(ctx context.Context, a *models.Attachment) error
+	// FindUnattached returns the user's uploads with these ids that are not yet in a status.
+	FindUnattached(ctx context.Context, userID string, ids []string) ([]*models.Attachment, error)
+	// Attach links uploads to a status, keeping the given order.
+	Attach(ctx context.Context, ids []string, statusURI string) error
+	UpdateDescription(ctx context.Context, userID, id, description string) error
+	ForStatuses(ctx context.Context, uris []string) (map[string][]models.Attachment, error)
+	// ReplaceRemote stores the attachments of a remote note, replacing older ones.
+	ReplaceRemote(ctx context.Context, statusURI string, list []models.Attachment) error
+	// DeleteForStatus removes a status's attachments and returns local file names.
+	DeleteForStatus(ctx context.Context, uri string) ([]string, error)
+	// Orphans returns local uploads never attached and created before t.
+	Orphans(ctx context.Context, before time.Time, limit int) ([]*models.Attachment, error)
+	Delete(ctx context.Context, id string) error
 }
 
 type PostRepository interface {

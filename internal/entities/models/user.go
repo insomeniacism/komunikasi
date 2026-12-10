@@ -10,6 +10,7 @@ type User struct {
 	Bio           string     `json:"bio"`
 	PublicKeyPEM  string     `json:"-"`
 	PrivateKeyPEM string     `json:"-"`
+	AvatarURL     string     `json:"avatar"`
 	Locked        bool       `json:"locked"`
 	Role          string     `json:"role"`
 	SuspendedAt   *time.Time `json:"-"`

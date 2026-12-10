@@ -12,6 +12,14 @@ import Base from '../layouts/Base.astro';
   <section class="settings-page">
     <form id="profile-form" class="settings-form">
       <h2 class="widget-title">Profile</h2>
+      <div class="avatar-row">
+        <div id="set-avatar" class="avatar avatar-lg">?</div>
+        <div>
+          <button id="avatar-btn" type="button" class="btn-outline btn-sm">Change avatar</button>
+          <input id="avatar-input" type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden />
+          <p class="muted avatar-hint">JPEG, PNG, GIF or WebP. Cropped to a square.</p>
+        </div>
+      </div>
       <label class="field-label" for="set-name">Display name</label>
       <input id="set-name" class="field-input" type="text" maxlength="64" autocomplete="nickname" />
       <label class="field-label" for="set-bio">Bio</label>
@@ -45,7 +53,7 @@ import Base from '../layouts/Base.astro';
 </Base>
 
 <script>
-  import { $, api, me, goLogin, toast, esc, profilePath } from '../scripts/app.js';
+  import { $, api, me, goLogin, toast, esc, profilePath, avatar } from '../scripts/app.js';
 
   async function loadList(kind) {
     const el = $(kind === 'blocks' ? 'block-list' : 'mute-list');
@@ -80,6 +88,29 @@ import Base from '../layouts/Base.astro';
     $('set-name').value = u.display_name || '';
     $('set-bio').value = u.bio || '';
     $('set-locked').checked = !!u.locked;
+    avatar($('set-avatar'), u.username, u.avatar);
+    $('avatar-btn').onclick = () => $('avatar-input').click();
+    $('avatar-input').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      $('avatar-btn').disabled = true;
+      try {
+        const res = await fetch('/api/v1/auth/me/avatar', { method: 'POST', body: fd, credentials: 'same-origin' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Upload failed');
+        avatar($('set-avatar'), u.username, data.user.avatar);
+        const rail = $('rail-avatar');
+        if (rail) avatar(rail, u.username, data.user.avatar);
+        toast('Avatar updated');
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        $('avatar-btn').disabled = false;
+        e.target.value = '';
+      }
+    };
     loadList('blocks');
     loadList('mutes');
   });

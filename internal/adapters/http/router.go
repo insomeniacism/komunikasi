@@ -17,6 +17,7 @@ type RouterDeps struct {
 	ActivityPub *ActivityPubController
 	Instance    *InstanceController
 	Social      *SocialController
+	Media       *MediaController
 	Logger      *slog.Logger
 	WebDistDir  string
 }
@@ -42,6 +43,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 		mux.HandleFunc("GET /api/v1/instance", deps.Instance.Info)
 	}
 
+	if mc := deps.Media; mc != nil {
+		mux.HandleFunc("POST /api/v1/media", mc.Upload)
+		mux.HandleFunc("PUT /api/v1/media/{id}", mc.Describe)
+		mux.HandleFunc("POST /api/v1/auth/me/avatar", mc.Avatar)
+		mux.HandleFunc("GET /media/{file}", mc.Serve)
+	}
 	if sc := deps.Social; sc != nil {
 		mux.HandleFunc("PATCH /api/v1/auth/me", sc.UpdateProfile)
 		mux.HandleFunc("GET /api/v1/timelines/home", sc.HomeTimeline)

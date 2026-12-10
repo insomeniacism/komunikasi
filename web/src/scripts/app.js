@@ -35,9 +35,54 @@ export function colorFor(str) {
   return PALETTE[Math.abs(hash) % PALETTE.length];
 }
 
-export function avatar(el, username) {
-  el.textContent = (username || '?')[0].toUpperCase();
-  el.style.background = colorFor(username);
+const safeImg = (u) => (/^https:\/\//i.test(u || '') || (u || '').startsWith(location.origin + '/') ? u : '');
+
+/** Fill an avatar element with the image (when set) or a coloured initial. */
+export function avatar(el, key, url = '') {
+  const src = safeImg(url);
+  el.style.background = colorFor(key);
+  if (src) {
+    el.innerHTML = '<img src="' + esc(src) + '" alt="" loading="lazy" referrerpolicy="no-referrer">';
+  } else {
+    el.textContent = (String(key || '?').replace(/^@/, '') || '?')[0].toUpperCase();
+  }
+}
+
+/** Avatar markup for an author: tag is "a" (with href) or "span". */
+export function avatarHTML(a, cls = 'avatar', href = '') {
+  const src = safeImg(a.avatar);
+  const inner = src
+    ? '<img src="' + esc(src) + '" alt="" loading="lazy" referrerpolicy="no-referrer">'
+    : esc((a.username || '?')[0].toUpperCase());
+  const style = ' style="background:' + colorFor(a.acct) + '"';
+  return href
+    ? '<a class="' + cls + '" href="' + href + '"' + style + ' aria-hidden="true" tabindex="-1">' + inner + '</a>'
+    : '<span class="' + cls + '"' + style + '>' + inner + '</span>';
+}
+
+/** Media grid for a status; sensitive media stays hidden until revealed. */
+function mediaHTML(s) {
+  const list = (s.attachments || []).filter((m) => safeImg(m.url));
+  if (!list.length) return '';
+  const items = list
+    .map((m) => {
+      const url = esc(m.url);
+      const alt = esc(m.description || '');
+      const ratio = m.width && m.height ? ' style="aspect-ratio:' + m.width + '/' + m.height + '"' : '';
+      if (m.content_type.startsWith('image/')) {
+        return '<a class="media-item" href="' + url + '" target="_blank" rel="noopener noreferrer"' + ratio + '><img src="' + url + '" alt="' + alt + '" title="' + alt + '" loading="lazy" referrerpolicy="no-referrer"></a>';
+      }
+      if (m.content_type.startsWith('video/')) {
+        return '<div class="media-item"' + ratio + '><video src="' + url + '" controls preload="none" playsinline title="' + alt + '"></video></div>';
+      }
+      if (m.content_type.startsWith('audio/')) {
+        return '<div class="media-item media-audio"><audio src="' + url + '" controls preload="none" title="' + alt + '"></audio></div>';
+      }
+      return '<a class="media-item media-file" href="' + url + '" target="_blank" rel="noopener noreferrer">' + (alt || 'Attachment') + ' ↗</a>';
+    })
+    .join('');
+  const hide = s.sensitive ? '<button type="button" class="media-reveal" data-act="reveal">Sensitive media — show</button>' : '';
+  return '<div class="media-grid count-' + Math.min(list.length, 4) + (s.sensitive ? ' is-sensitive' : '') + '">' + items + hide + '</div>';
 }
 
 let toastTimer;
@@ -143,18 +188,17 @@ function statusHTML(s, { large = false, viewer = null } = {}) {
     : '';
   const reply = s.in_reply_to ? '<a class="reply-tag" href="/notes/?uri=' + encodeURIComponent(s.in_reply_to) + '">Replying to a note</a>' : '';
   const text = '<p class="post-text">' + richText(s.content, s.local) + '</p>';
-  const body = s.content_warning ? '<details class="cw"><summary>' + esc(s.content_warning) + '</summary>' + text + '</details>' : text;
+  const body = s.content_warning ? '<details class="cw"><summary>' + esc(s.content_warning) + '</summary>' + text + mediaHTML({ ...s, sensitive: false }) + '</details>' : text;
   const canBoost = s.visibility === 'public' || s.visibility === 'unlisted';
   return (
     '<article class="post-card' + (large ? ' is-large' : '') + '" data-uri="' + esc(s.uri) + '">' +
     booster +
-    '<div class="post-row"><a class="avatar" href="' + profilePath(a) + '" style="background:' + colorFor(a.acct) + '" aria-hidden="true" tabindex="-1">' +
-    esc((a.username || '?')[0].toUpperCase()) + '</a>' +
+    '<div class="post-row">' + avatarHTML(a, 'avatar', profilePath(a)) +
     '<div class="post-main"><div class="post-head">' +
     '<a class="post-author" href="' + profilePath(a) + '">' + esc(a.display_name || a.username) + '</a>' +
     '<span class="post-handle">@' + esc(a.acct) + '</span>' +
     '<a class="post-time" href="' + statusPath(s) + '" title="' + esc(new Date(s.created_at).toLocaleString()) + '">· ' + esc(relTime(s.created_at)) + '</a>' +
-    vis + '</div>' + reply + body +
+    vis + '</div>' + reply + body + (s.content_warning ? '' : mediaHTML(s)) +
     '<div class="post-actions">' +
     '<button type="button" class="action-btn" data-act="reply" aria-label="Reply">' + icon('reply') + count(s.replies) + '</button>' +
     '<button type="button" class="action-btn act-boost' + (s.boosted ? ' is-on' : '') + '" data-act="boost" aria-label="Boost" aria-pressed="' + s.boosted + '"' + (canBoost ? '' : ' disabled') + '>' + icon('boost') + count(s.boosts) + '</button>' +
@@ -194,6 +238,11 @@ export async function renderStatuses(container, statuses, opts = {}) {
     const s = byURI.get(card?.dataset.uri);
     if (!s) return;
     const act = btn.dataset.act;
+    if (act === 'reveal') {
+      btn.parentElement.classList.remove('is-sensitive');
+      btn.remove();
+      return;
+    }
     if (act === 'copy') {
       const url = s.local ? location.origin + statusPath(s) : s.url;
       try {

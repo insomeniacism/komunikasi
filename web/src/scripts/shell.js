@@ -40,7 +40,7 @@ me.then(async (user) => {
   const info = await instance;
   const handle = '@' + user.username + (info.account_domain ? '@' + info.account_domain : '');
   const av = $('rail-avatar');
-  if (av) avatar(av, user.username);
+  if (av) avatar(av, user.username, user.avatar);
   const display = $('rail-display');
   const handleEl = $('rail-handle');
   if (display) display.textContent = display.title = user.display_name || user.username;

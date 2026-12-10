@@ -217,6 +217,57 @@ type noteDoc struct {
 	To           json.RawMessage `json:"to"`
 	CC           json.RawMessage `json:"cc"`
 	Tag          json.RawMessage `json:"tag"`
+	Attachment   json.RawMessage `json:"attachment"`
+	Sensitive    bool            `json:"sensitive"`
+}
+
+const maxRemoteAttachments = 8
+
+// parseAttachments keeps https media references from a remote note.
+func parseAttachments(raw json.RawMessage) []models.Attachment {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		if federation.IsObject(raw) {
+			items = []json.RawMessage{raw}
+		}
+	}
+	out := make([]models.Attachment, 0, len(items))
+	for _, it := range items {
+		var a struct {
+			Type      string          `json:"type"`
+			MediaType string          `json:"mediaType"`
+			URL       json.RawMessage `json:"url"`
+			Name      string          `json:"name"`
+			Width     int             `json:"width"`
+			Height    int             `json:"height"`
+		}
+		if json.Unmarshal(it, &a) != nil {
+			continue
+		}
+		u := federation.FirstURL(a.URL, "")
+		if !strings.HasPrefix(u, "https://") || len(u) > 1024 {
+			continue
+		}
+		ct := a.MediaType
+		if ct == "" {
+			switch a.Type {
+			case "Image":
+				ct = "image/jpeg"
+			case "Video":
+				ct = "video/mp4"
+			case "Audio":
+				ct = "audio/mpeg"
+			default:
+				ct = "application/octet-stream"
+			}
+		}
+		out = append(out, models.Attachment{URL: u, ContentType: truncate(ct, 100), Description: truncate(a.Name, 1500),
+			Width: max(a.Width, 0), Height: max(a.Height, 0)})
+		if len(out) >= maxRemoteAttachments {
+			break
+		}
+	}
+	return out
 }
 
 var noteTypes = map[string]bool{"Note": true, "Article": true, "Question": true, "Page": true}
@@ -279,6 +330,8 @@ func (n *noteDoc) toRemoteNote() (*models.RemoteNote, []string) {
 		InReplyTo:      federation.FirstURL(n.InReplyTo, ""),
 		Visibility:     visibility,
 		Published:      time.Now().UTC(),
+		Sensitive:      n.Sensitive,
+		Attachments:    parseAttachments(n.Attachment),
 	}
 	if t, err := time.Parse(time.RFC3339, n.Published); err == nil {
 		note.Published = t.UTC()
@@ -344,6 +397,11 @@ func (s *Service) ensureNote(ctx context.Context, viewer *models.User, uri strin
 func (s *Service) storeNote(ctx context.Context, note *models.RemoteNote, addressed []string) error {
 	if err := s.Notes.Upsert(ctx, note); err != nil {
 		return err
+	}
+	if s.Attachments != nil {
+		if err := s.Attachments.ReplaceRemote(ctx, note.URI, note.Attachments); err != nil {
+			return err
+		}
 	}
 	if note.Visibility == models.VisibilityPublic && len(note.Tags) > 0 {
 		if err := s.Meta.SetTags(ctx, note.URI, note.Tags, note.Published); err != nil {

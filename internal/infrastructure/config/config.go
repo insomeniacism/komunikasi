@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +19,8 @@ type Config struct {
 	RedisPassword     string
 	// FederationDevInsecure lets two local nodes federate (private IPs, self-signed TLS). Never in production.
 	FederationDevInsecure bool
+	MediaDir              string
+	MediaMaxBytes         int64
 }
 
 func Load() Config {
@@ -34,6 +37,8 @@ func Load() Config {
 		RedisAddr:             envOr("REDIS_ADDR", "127.0.0.1:6379"),
 		RedisPassword:         os.Getenv("REDIS_PASSWORD"),
 		FederationDevInsecure: envBool("FEDERATION_DEV_INSECURE", false),
+		MediaDir:              envOr("MEDIA_DIR", "./media"),
+		MediaMaxBytes:         int64(envInt("MEDIA_MAX_MB", 8)) << 20,
 	}
 }
 
@@ -50,6 +55,13 @@ func envBool(key string, fallback bool) bool {
 		return true
 	case "0", "false", "no", "off":
 		return false
+	}
+	return fallback
+}
+
+func envInt(key string, fallback int) int {
+	if n, err := strconv.Atoi(envOr(key, "")); err == nil && n > 0 {
+		return n
 	}
 	return fallback
 }

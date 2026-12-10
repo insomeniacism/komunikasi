@@ -57,7 +57,7 @@ import Icon from '../components/Icon.astro';
 </Base>
 
 <script>
-  import { $, api, me, instance, avatar, renderStatuses, emptyState, toast, goLogin, esc, colorFor, profilePath, pager } from '../scripts/app.js';
+  import { $, api, me, instance, avatar, avatarHTML, renderStatuses, emptyState, toast, goLogin, esc, profilePath, pager } from '../scripts/app.js';
 
   const list = $('profile-posts');
   const acct = decodeURIComponent(location.pathname.split('/')[1] || '').replace(/^@/, '');
@@ -134,7 +134,7 @@ import Icon from '../components/Icon.astro';
       .map(
         (p) =>
           '<a class="person-row" href="' + profilePath(p) + '">' +
-          '<span class="avatar avatar-sm" style="background:' + colorFor(p.acct) + '">' + esc((p.username || '?')[0].toUpperCase()) + '</span>' +
+          avatarHTML(p, 'avatar avatar-sm') +
           '<span class="person-names"><span class="account-display">' + esc(p.display_name || p.username) + '</span>' +
           '<span class="account-handle">@' + esc(p.acct) + '</span></span></a>',
       )
@@ -193,7 +193,7 @@ import Icon from '../components/Icon.astro';
     $('profile-title').textContent = name;
     $('profile-name').textContent = name;
     $('profile-handle').textContent = handle;
-    avatar($('profile-avatar'), a.acct);
+    avatar($('profile-avatar'), a.acct, a.avatar);
     if (account.bio) {
       $('profile-bio').textContent = account.bio;
       $('profile-bio').classList.remove('hidden');

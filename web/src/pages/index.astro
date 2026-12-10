@@ -27,7 +27,9 @@ import Icon from '../components/Icon.astro';
       </div>
       <input id="post-cw" class="cw-input hidden" type="text" maxlength="200" placeholder="Content warning" aria-label="Content warning" />
       <label for="post-content" class="sr-only">Note content</label>
-      <textarea id="post-content" class="composer-textarea" maxlength="500" required placeholder="What's happening?"></textarea>
+      <textarea id="post-content" class="composer-textarea" maxlength="500" placeholder="What's happening?"></textarea>
+      <div id="media-previews" class="media-previews"></div>
+      <input id="media-input" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden />
       <div class="composer-footer">
         <div class="composer-controls">
           <select id="post-visibility" class="select-pill" aria-label="Visibility">
@@ -36,7 +38,9 @@ import Icon from '../components/Icon.astro';
             <option value="followers">Followers only</option>
             <option value="direct">Direct (mentioned only)</option>
           </select>
+          <button id="attach-btn" type="button" class="btn-outline btn-xs" title="Attach images (max 4)">+ Image</button>
           <button id="cw-toggle" type="button" class="btn-outline btn-xs" aria-pressed="false" title="Add content warning">CW</button>
+          <label id="sensitive-row" class="sensitive-row hidden"><input id="post-sensitive" type="checkbox" /> Sensitive</label>
           <span id="char-count" class="char-count">0 / 500</span>
         </div>
         <button id="publish-btn" class="btn-pill" type="submit">Post</button>
@@ -76,6 +80,53 @@ import Icon from '../components/Icon.astro';
   const TAB_KEY = 'komunikasi_tab';
 
   let activeTab = 'local';
+  /** @type {{id: string, url: string, input: HTMLInputElement}[]} */
+  let media = [];
+  let uploading = 0;
+
+  function renderPreviews() {
+    const box = $('media-previews');
+    box.innerHTML = '';
+    media.forEach((m, i) => {
+      const item = document.createElement('div');
+      item.className = 'media-preview';
+      item.innerHTML = '<img alt=""><button type="button" class="media-remove" aria-label="Remove">×</button>';
+      item.querySelector('img').src = m.url;
+      item.appendChild(m.input);
+      item.querySelector('.media-remove').onclick = () => {
+        media.splice(i, 1);
+        renderPreviews();
+      };
+      box.appendChild(item);
+    });
+    $('sensitive-row').classList.toggle('hidden', media.length === 0);
+    $('attach-btn').disabled = media.length + uploading >= 4;
+  }
+
+  async function uploadFiles(files) {
+    for (const file of [...files].slice(0, 4 - media.length - uploading)) {
+      uploading++;
+      renderPreviews();
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        const res = await fetch('/api/v1/media', { method: 'POST', body: fd, credentials: 'same-origin' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Upload failed');
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.maxLength = 1500;
+        input.placeholder = 'Describe for screen readers (alt text)';
+        input.className = 'media-alt';
+        media.push({ id: data.media.id, url: data.media.url, input });
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        uploading--;
+        renderPreviews();
+      }
+    }
+  }
   let replyTo = '';
   let user = null;
 
@@ -152,6 +203,15 @@ import Icon from '../components/Icon.astro';
     else cw.value = '';
   });
   content.addEventListener('input', updateCount);
+  $('attach-btn').addEventListener('click', () => $('media-input').click());
+  $('media-input').addEventListener('change', (e) => {
+    uploadFiles(e.target.files);
+    e.target.value = '';
+  });
+  content.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+    if (files.length) uploadFiles(files);
+  });
   content.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') form.requestSubmit();
   });
@@ -163,8 +223,19 @@ import Icon from '../components/Icon.astro';
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     msg.textContent = '';
+    if (uploading) {
+      msg.textContent = 'Please wait for uploads to finish.';
+      return;
+    }
+    if (!content.value.trim() && !media.length) {
+      msg.textContent = 'Write something or attach an image.';
+      return;
+    }
     publish.disabled = true;
     try {
+      // Save alt texts first (they may have been typed after upload).
+      await Promise.all(media.filter((m) => m.input.value.trim()).map((m) =>
+        api('/api/v1/media/' + encodeURIComponent(m.id), { method: 'PUT', body: { description: m.input.value } })));
       await api('/api/v1/posts', {
         method: 'POST',
         body: {
@@ -172,9 +243,14 @@ import Icon from '../components/Icon.astro';
           visibility: $('post-visibility').value,
           in_reply_to: replyTo,
           content_warning: cw.value,
+          media_ids: media.map((m) => m.id),
+          sensitive: $('post-sensitive').checked,
         },
       });
       content.value = '';
+      media = [];
+      $('post-sensitive').checked = false;
+      renderPreviews();
       cw.value = '';
       updateCount();
       clearReply();
@@ -200,7 +276,7 @@ import Icon from '../components/Icon.astro';
       return;
     }
     box.classList.remove('hidden');
-    avatar($('composer-avatar'), u.username);
+    avatar($('composer-avatar'), u.username, u.avatar);
     switchTab(saved && endpoints[saved] ? saved : 'home');
     const reply = params.get('reply');
     const vis = params.get('visibility');

@@ -28,6 +28,7 @@ type actorDoc struct {
 	Followers         string          `json:"followers"`
 	Published         string          `json:"published"`
 	Locked            bool            `json:"manuallyApprovesFollowers"`
+	Icon              json.RawMessage `json:"icon"`
 	Endpoints         struct {
 		SharedInbox string `json:"sharedInbox"`
 	} `json:"endpoints"`
@@ -68,6 +69,7 @@ func (d *actorDoc) toModel() (*models.RemoteActor, error) {
 		PublicKeyPEM:   d.PublicKey.PublicKeyPem,
 		KeyID:          d.PublicKey.ID,
 		Locked:         d.Locked,
+		AvatarURL:      imageURL(d.Icon),
 	}, nil
 }
 
@@ -168,5 +170,29 @@ func authorFromRemote(a *models.RemoteActor) models.Author {
 	if display == "" {
 		display = a.Username
 	}
-	return models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL}
+	return models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL, Avatar: a.AvatarURL}
+}
+
+// imageURL extracts the https URL of an ActivityStreams Image (or array of them).
+func imageURL(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var img struct {
+		URL json.RawMessage `json:"url"`
+	}
+	if federation.IsObject(raw) && json.Unmarshal(raw, &img) == nil {
+		if u := federation.FirstURL(img.URL, ""); strings.HasPrefix(u, "https://") {
+			return u
+		}
+		return ""
+	}
+	var arr []json.RawMessage
+	if json.Unmarshal(raw, &arr) == nil && len(arr) > 0 {
+		return imageURL(arr[0])
+	}
+	if u := federation.FirstURL(raw, ""); strings.HasPrefix(u, "https://") {
+		return u
+	}
+	return ""
 }

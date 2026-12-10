@@ -35,20 +35,38 @@ func (m Mention) Handles() []string {
 }
 
 type Post struct {
-	ID             string    `json:"id"`
-	UserID         string    `json:"user_id"`
-	AuthorUsername string    `json:"author_username"`
-	AuthorName     string    `json:"author_name"`
-	Content        string    `json:"content"`
-	URI            string    `json:"uri"`
-	URL            string    `json:"url"`
-	Visibility     string    `json:"visibility"`
-	ReplyToID      string    `json:"reply_to_id,omitempty"`
-	ContentWarning string    `json:"content_warning,omitempty"`
-	InReplyTo      string    `json:"in_reply_to,omitempty"` // parent URI (local or remote)
-	Mentions       []Mention `json:"mentions,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             string       `json:"id"`
+	UserID         string       `json:"user_id"`
+	AuthorUsername string       `json:"author_username"`
+	AuthorName     string       `json:"author_name"`
+	Content        string       `json:"content"`
+	URI            string       `json:"uri"`
+	URL            string       `json:"url"`
+	Visibility     string       `json:"visibility"`
+	ReplyToID      string       `json:"reply_to_id,omitempty"`
+	ContentWarning string       `json:"content_warning,omitempty"`
+	InReplyTo      string       `json:"in_reply_to,omitempty"` // parent URI (local or remote)
+	Mentions       []Mention    `json:"mentions,omitempty"`
+	Sensitive      bool         `json:"sensitive"`
+	Attachments    []Attachment `json:"attachments,omitempty"`
+	CreatedAt      time.Time    `json:"created_at"`
+	UpdatedAt      time.Time    `json:"updated_at"`
+}
+
+// Attachment is a media file of a status (local upload or remote reference).
+type Attachment struct {
+	ID          string `json:"id"`
+	URL         string `json:"url"`
+	ContentType string `json:"content_type"`
+	Description string `json:"description"`
+	Width       int    `json:"width,omitempty"`
+	Height      int    `json:"height,omitempty"`
+
+	UserID    string    `json:"-"` // uploader (local only)
+	StatusURI string    `json:"-"`
+	FileName  string    `json:"-"` // stored file (local only)
+	Size      int       `json:"-"`
+	CreatedAt time.Time `json:"-"`
 }
 
 // IsListed reports whether the post may be shown to anonymous viewers

@@ -44,11 +44,13 @@ func (c *PostController) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Content        string `json:"content"`
-		Visibility     string `json:"visibility"`
-		ReplyToID      string `json:"reply_to_id"`
-		InReplyTo      string `json:"in_reply_to"`
-		ContentWarning string `json:"content_warning"`
+		Content        string   `json:"content"`
+		Visibility     string   `json:"visibility"`
+		ReplyToID      string   `json:"reply_to_id"`
+		InReplyTo      string   `json:"in_reply_to"`
+		ContentWarning string   `json:"content_warning"`
+		MediaIDs       []string `json:"media_ids"`
+		Sensitive      bool     `json:"sensitive"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, domerrors.ErrValidation)
@@ -62,6 +64,8 @@ func (c *PostController) Create(w http.ResponseWriter, r *http.Request) {
 		ReplyToID:      body.ReplyToID,
 		ReplyToURI:     body.InReplyTo,
 		ContentWarning: body.ContentWarning,
+		MediaIDs:       body.MediaIDs,
+		Sensitive:      body.Sensitive,
 	})
 	if err != nil {
 		writeError(w, err)

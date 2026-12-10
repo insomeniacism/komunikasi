@@ -27,16 +27,16 @@ func (r *MariaPostRepository) Create(ctx context.Context, p *models.Post) error 
 	if err != nil {
 		return err
 	}
-	const q = `INSERT INTO posts (id, user_id, content, uri, url, visibility, reply_to_id, content_warning, in_reply_to, mentions, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	const q = `INSERT INTO posts (id, user_id, content, uri, url, visibility, reply_to_id, content_warning, in_reply_to, mentions, is_sensitive, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err = r.db.ExecContext(ctx, q,
-		p.ID, p.UserID, p.Content, p.URI, p.URL, p.Visibility, replyTo, p.ContentWarning, p.InReplyTo, string(mentions), p.CreatedAt, p.UpdatedAt,
+		p.ID, p.UserID, p.Content, p.URI, p.URL, p.Visibility, replyTo, p.ContentWarning, p.InReplyTo, string(mentions), p.Sensitive, p.CreatedAt, p.UpdatedAt,
 	)
 	return err
 }
 
 const postSelect = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id,
-	p.content_warning, p.in_reply_to, p.mentions, p.created_at, p.updated_at
+	p.content_warning, p.in_reply_to, p.mentions, p.is_sensitive, p.created_at, p.updated_at
 	FROM posts p
 	JOIN users u ON u.id = p.user_id `
 
@@ -106,7 +106,7 @@ func scanPost(row rowScanner) (*models.Post, error) {
 	err := row.Scan(
 		&p.ID, &p.UserID, &p.AuthorUsername, &p.AuthorName, &p.Content,
 		&p.URI, &p.URL, &p.Visibility, &replyTo, &p.ContentWarning, &p.InReplyTo, &mentions,
-		&p.CreatedAt, &p.UpdatedAt,
+		&p.Sensitive, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err

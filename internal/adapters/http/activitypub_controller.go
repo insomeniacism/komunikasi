@@ -268,7 +268,7 @@ func (c *ActivityPubController) Note(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/@"+url.PathEscape(post.AuthorUsername)+"/"+url.PathEscape(post.ID), http.StatusFound)
 		return
 	}
-	writeActivity(w, c.social.NoteDocument(post))
+	writeActivity(w, c.social.NoteDocument(r.Context(), post))
 }
 
 // NoteActivity serves the Create activity id (post URI + "/activity").
@@ -309,6 +309,6 @@ func (c *ActivityPubController) NoteByID(w http.ResponseWriter, r *http.Request,
 		writeError(w, err)
 		return true
 	}
-	writeActivity(w, c.social.NoteDocument(post))
+	writeActivity(w, c.social.NoteDocument(r.Context(), post))
 	return true
 }

@@ -72,7 +72,7 @@ func (s *Service) audience(username, visibility string, mentions []models.Mentio
 // ActorObject builds the ActivityPub Person for a local user.
 func (s *Service) ActorObject(u *models.User) Activity {
 	id := s.ActorURI(u.Username)
-	return Activity{
+	actor := Activity{
 		"@context":                  []string{asContext, "https://w3id.org/security/v1"},
 		"id":                        id,
 		"type":                      "Person",
@@ -88,12 +88,17 @@ func (s *Service) ActorObject(u *models.User) Activity {
 		"followers":                 id + "/followers",
 		"following":                 id + "/following",
 		"endpoints":                 Activity{"sharedInbox": "https://" + s.HostDomain + "/inbox"},
+		"icon":                      avatarIcon(u.AvatarURL),
 		"publicKey": Activity{
 			"id":           id + "#main-key",
 			"owner":        id,
 			"publicKeyPem": u.PublicKeyPEM,
 		},
 	}
+	if u.AvatarURL == "" {
+		delete(actor, "icon")
+	}
+	return actor
 }
 
 // NoteObject builds the ActivityPub Note for a local post.
@@ -108,7 +113,7 @@ func (s *Service) NoteObject(p *models.Post) Activity {
 		"published":    p.CreatedAt.UTC().Format(time.RFC3339),
 		"to":           to,
 		"cc":           nonNil(cc),
-		"sensitive":    p.ContentWarning != "",
+		"sensitive":    p.Sensitive || p.ContentWarning != "",
 		"source":       Activity{"content": p.Content, "mediaType": "text/plain"},
 	}
 	if p.ContentWarning != "" {
@@ -116,6 +121,17 @@ func (s *Service) NoteObject(p *models.Post) Activity {
 	}
 	if p.InReplyTo != "" {
 		note["inReplyTo"] = p.InReplyTo
+	}
+	if len(p.Attachments) > 0 {
+		atts := make([]Activity, 0, len(p.Attachments))
+		for _, a := range p.Attachments {
+			doc := Activity{"type": "Document", "mediaType": a.ContentType, "url": a.URL, "name": a.Description}
+			if a.Width > 0 && a.Height > 0 {
+				doc["width"], doc["height"] = a.Width, a.Height
+			}
+			atts = append(atts, doc)
+		}
+		note["attachment"] = atts
 	}
 	tags := make([]Activity, 0, len(p.Mentions))
 	for _, m := range p.Mentions {
@@ -128,6 +144,22 @@ func (s *Service) NoteObject(p *models.Post) Activity {
 		note["tag"] = tags
 	}
 	return note
+}
+
+func avatarIcon(url string) any {
+	if url == "" {
+		return nil
+	}
+	mediaType := "image/jpeg"
+	switch {
+	case strings.HasSuffix(url, ".png"):
+		mediaType = "image/png"
+	case strings.HasSuffix(url, ".gif"):
+		mediaType = "image/gif"
+	case strings.HasSuffix(url, ".webp"):
+		mediaType = "image/webp"
+	}
+	return Activity{"type": "Image", "mediaType": mediaType, "url": url}
 }
 
 func nonNil(v []string) []string {

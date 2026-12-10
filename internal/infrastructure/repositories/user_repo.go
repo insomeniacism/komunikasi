@@ -49,10 +49,15 @@ func (r *MariaUserRepository) UpdateProfile(ctx context.Context, id, displayName
 }
 
 const userCols = `id, username, display_name, password_hash, bio, public_key_pem, private_key_pem,
-	locked, role, suspended_at, created_at, updated_at`
+	avatar_url, locked, role, suspended_at, created_at, updated_at`
 
 func (r *MariaUserRepository) SetLocked(ctx context.Context, id string, locked bool) error {
 	_, err := r.db.ExecContext(ctx, `UPDATE users SET locked = ? WHERE id = ?`, locked, id)
+	return err
+}
+
+func (r *MariaUserRepository) SetAvatar(ctx context.Context, id, url string) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE users SET avatar_url = ? WHERE id = ?`, url, id)
 	return err
 }
 
@@ -61,7 +66,7 @@ func scanUser(row rowScanner) (*models.User, error) {
 	var suspended sql.NullTime
 	err := row.Scan(
 		&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Bio,
-		&u.PublicKeyPEM, &u.PrivateKeyPEM, &u.Locked, &u.Role, &suspended, &u.CreatedAt, &u.UpdatedAt,
+		&u.PublicKeyPEM, &u.PrivateKeyPEM, &u.AvatarURL, &u.Locked, &u.Role, &suspended, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if suspended.Valid {
 		t := suspended.Time

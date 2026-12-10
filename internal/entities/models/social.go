@@ -38,6 +38,7 @@ type RemoteActor struct {
 	FollowersURL   string
 	PublicKeyPEM   string
 	KeyID          string
+	AvatarURL      string
 	Locked         bool
 	UpdatedAt      time.Time
 }
@@ -70,7 +71,9 @@ type RemoteNote struct {
 	InReplyTo      string
 	Visibility     string
 	Published      time.Time
-	Tags           []string // hashtags (not persisted on the note itself)
+	Sensitive      bool
+	Tags           []string     // hashtags (stored separately)
+	Attachments    []Attachment // stored separately
 }
 
 // Author is the display form of a local or remote account.
@@ -81,27 +84,30 @@ type Author struct {
 	DisplayName string `json:"display_name"`
 	Local       bool   `json:"local"`
 	URL         string `json:"url,omitempty"` // original profile page (remote)
+	Avatar      string `json:"avatar,omitempty"`
 }
 
 // Status is the unified read model for local posts and remote notes.
 type Status struct {
-	ID             string    `json:"id,omitempty"` // local post id
-	URI            string    `json:"uri"`
-	URL            string    `json:"url"`
-	Local          bool      `json:"local"`
-	Author         Author    `json:"author"`
-	Content        string    `json:"content"`
-	ContentWarning string    `json:"content_warning,omitempty"`
-	Visibility     string    `json:"visibility"`
-	InReplyTo      string    `json:"in_reply_to,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	Likes          int       `json:"likes"`
-	Boosts         int       `json:"boosts"`
-	Replies        int       `json:"replies"`
-	Liked          bool      `json:"liked"`
-	Boosted        bool      `json:"boosted"`
-	BoostedBy      *Author   `json:"boosted_by,omitempty"`
-	SortAt         time.Time `json:"sort_at"`
+	ID             string       `json:"id,omitempty"` // local post id
+	URI            string       `json:"uri"`
+	URL            string       `json:"url"`
+	Local          bool         `json:"local"`
+	Author         Author       `json:"author"`
+	Content        string       `json:"content"`
+	ContentWarning string       `json:"content_warning,omitempty"`
+	Visibility     string       `json:"visibility"`
+	InReplyTo      string       `json:"in_reply_to,omitempty"`
+	Sensitive      bool         `json:"sensitive"`
+	Attachments    []Attachment `json:"attachments"`
+	CreatedAt      time.Time    `json:"created_at"`
+	Likes          int          `json:"likes"`
+	Boosts         int          `json:"boosts"`
+	Replies        int          `json:"replies"`
+	Liked          bool         `json:"liked"`
+	Boosted        bool         `json:"boosted"`
+	BoostedBy      *Author      `json:"boosted_by,omitempty"`
+	SortAt         time.Time    `json:"sort_at"`
 }
 
 type Notification struct {
