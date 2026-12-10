@@ -582,6 +582,9 @@ func (s *Service) Published(ctx context.Context, author *models.User, p *models.
 	if p.Visibility != models.VisibilityDirect {
 		inboxes = s.followerInboxes(ctx, author)
 	}
+	if p.Visibility == models.VisibilityPublic {
+		inboxes = append(inboxes, s.relayInboxes(ctx)...)
+	}
 	if p.Visibility == models.VisibilityFollowers || p.Visibility == models.VisibilityDirect {
 		recipients := make([]string, 0, len(p.Mentions))
 		for _, m := range p.Mentions {
@@ -637,6 +640,9 @@ func (s *Service) Deleted(ctx context.Context, author *models.User, p *models.Po
 	var inboxes []string
 	if p.Visibility != models.VisibilityDirect {
 		inboxes = s.followerInboxes(ctx, author)
+	}
+	if p.Visibility == models.VisibilityPublic {
+		inboxes = append(inboxes, s.relayInboxes(ctx)...)
 	}
 	for _, m := range p.Mentions {
 		inboxes = append(inboxes, s.inboxOf(ctx, m.URI, author))

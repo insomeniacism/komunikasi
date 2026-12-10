@@ -365,12 +365,13 @@ func (c *SocialController) Report(w http.ResponseWriter, r *http.Request) {
 		Acct     string   `json:"acct"`
 		Statuses []string `json:"statuses"`
 		Comment  string   `json:"comment"`
+		Forward  bool     `json:"forward"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
 		writeError(w, domerrors.ErrValidation)
 		return
 	}
-	rep, err := c.social.Report(r.Context(), u, body.Acct, body.Statuses, body.Comment)
+	rep, err := c.social.Report(r.Context(), u, body.Acct, body.Statuses, body.Comment, body.Forward)
 	if err != nil {
 		writeError(w, err)
 		return

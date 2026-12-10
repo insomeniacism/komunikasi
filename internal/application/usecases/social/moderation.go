@@ -165,7 +165,7 @@ func (s *Service) AnswerFollowRequest(ctx context.Context, viewer *models.User, 
 const maxReportComment = 1000
 
 // Report files a complaint about acct for the moderators of this server.
-func (s *Service) Report(ctx context.Context, viewer *models.User, acct string, statuses []string, comment string) (*models.Report, error) {
+func (s *Service) Report(ctx context.Context, viewer *models.User, acct string, statuses []string, comment string, forward bool) (*models.Report, error) {
 	t, me, err := s.otherTarget(ctx, viewer, acct)
 	if err != nil {
 		return nil, err
@@ -183,6 +183,15 @@ func (s *Service) Report(ctx context.Context, viewer *models.User, acct string, 
 	rep := &models.Report{Reporter: me, Target: t.URI, Statuses: clean, Comment: comment, CreatedAt: s.now()}
 	if err := s.Moderation.CreateReport(ctx, rep); err != nil {
 		return nil, err
+	}
+	if forward && t.Remote != nil && s.InstancePrivateKey != "" {
+		var remoteStatuses []string
+		for _, u := range clean {
+			if hostOf(u) == hostOf(t.URI) {
+				remoteStatuses = append(remoteStatuses, u)
+			}
+		}
+		s.forwardReport(ctx, t.Remote, remoteStatuses, comment)
 	}
 	return rep, nil
 }

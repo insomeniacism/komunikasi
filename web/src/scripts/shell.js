@@ -47,6 +47,9 @@ me.then(async (user) => {
   if (handleEl) handleEl.textContent = handleEl.title = handle;
   document.querySelectorAll('[data-auth="guest"]').forEach((el) => el.classList.add('hidden'));
   document.querySelectorAll('[data-auth="user"]').forEach((el) => el.classList.remove('hidden'));
+  if (user.role === 'admin' || user.role === 'moderator') {
+    document.querySelectorAll('[data-auth="staff"]').forEach((el) => el.classList.remove('hidden'));
+  }
   document.querySelectorAll('[data-profile-link]').forEach((el) => (el.href = profilePath(user)));
   pollUnread();
 });

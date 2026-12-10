@@ -1756,3 +1756,84 @@ a.avatar:hover {
   align-items: center;
   gap: 10px;
 }
+
+/* Moderation */
+.admin-page {
+  padding: 12px 16px 24px;
+}
+
+.admin-pane {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-form .field-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.admin-hint {
+  margin: 0;
+  font-size: 13px;
+}
+
+.report-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.report-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.report-comment {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg-elevated);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report-statuses .post-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-xs.danger {
+  color: #e11d48;
+  border-color: color-mix(in srgb, #e11d48 40%, transparent);
+}
+
+.mini-row select {
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#report-list {
+  display: grid;
+  gap: 12px;
+}

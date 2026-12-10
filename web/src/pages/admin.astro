@@ -1,0 +1,219 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Moderation — komunikasi" active="admin">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <h1 class="feed-title grow">Moderation</h1>
+    </div>
+    <div class="feed-tabs" role="tablist">
+      <button type="button" class="feed-tab is-active" data-tab="reports" role="tab">Reports</button>
+      <button type="button" class="feed-tab" data-tab="users" role="tab">Users</button>
+      <button type="button" class="feed-tab admin-only hidden" data-tab="domains" role="tab">Domains</button>
+      <button type="button" class="feed-tab admin-only hidden" data-tab="relays" role="tab">Relays</button>
+    </div>
+  </header>
+
+  <section class="admin-page">
+    <div id="pane-reports" class="admin-pane">
+      <label class="check-row admin-filter"><input id="show-resolved" type="checkbox" /> <span>Show resolved</span></label>
+      <div id="report-list"><span class="muted">Loading…</span></div>
+    </div>
+
+    <div id="pane-users" class="admin-pane hidden">
+      <input id="user-q" class="field-input" type="search" placeholder="Search local users" />
+      <div id="user-list" class="mini-list"></div>
+    </div>
+
+    <div id="pane-domains" class="admin-pane hidden">
+      <form id="domain-form" class="admin-form">
+        <input id="domain-name" class="field-input" type="text" placeholder="spam.example" required />
+        <input id="domain-reason" class="field-input" type="text" maxlength="500" placeholder="Reason (optional)" />
+        <button type="submit" class="btn-pill btn-sm">Block domain</button>
+      </form>
+      <p class="muted admin-hint">Blocking stops all federation with the domain and its subdomains and removes their follows, notes and interactions stored here.</p>
+      <div id="domain-list" class="mini-list"></div>
+    </div>
+
+    <div id="pane-relays" class="admin-pane hidden">
+      <form id="relay-form" class="admin-form">
+        <input id="relay-actor" class="field-input" type="url" placeholder="https://relay.example/actor" required />
+        <button type="submit" class="btn-pill btn-sm">Subscribe</button>
+      </form>
+      <p class="muted admin-hint">Relays share public notes between servers. Public notes from this server are sent to accepted relays.</p>
+      <div id="relay-list" class="mini-list"></div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import { $, api, me, goLogin, toast, esc, profilePath, avatarHTML, relTime, renderStatuses } from '../scripts/app.js';
+
+  const viewer = await me;
+  if (!viewer) goLogin();
+  else if (viewer.role !== 'admin' && viewer.role !== 'moderator') location.replace('/');
+  const isAdmin = viewer?.role === 'admin';
+  if (isAdmin) document.querySelectorAll('.admin-only').forEach((el) => el.classList.remove('hidden'));
+
+  const loaders = { reports: loadReports, users: loadUsers, domains: loadDomains, relays: loadRelays };
+  document.querySelectorAll('[data-tab]').forEach((tab) =>
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('[data-tab]').forEach((t) => t.classList.toggle('is-active', t === tab));
+      document.querySelectorAll('.admin-pane').forEach((p) => p.classList.toggle('hidden', p.id !== 'pane-' + tab.dataset.tab));
+      loaders[tab.dataset.tab]();
+    }),
+  );
+
+  const who = (a, fallback) =>
+    a ? '<a class="post-author" href="' + profilePath(a) + '">' + esc(a.display_name || a.username) + '</a> <span class="muted">@' + esc(a.acct) + '</span>' : '<span class="muted">' + esc(fallback) + '</span>';
+
+  async function loadReports() {
+    const list = $('report-list');
+    const { items } = await api('/api/v1/admin/reports' + ($('show-resolved').checked ? '?resolved=true' : ''));
+    if (!items.length) {
+      list.innerHTML = '<div class="empty-state">No reports. 🎉</div>';
+      return;
+    }
+    list.innerHTML = '';
+    for (const r of items) {
+      const card = document.createElement('article');
+      card.className = 'report-card';
+      const target = r.target_author;
+      card.innerHTML =
+        '<div class="report-head">' + (target ? avatarHTML(target, 'avatar avatar-sm') : '') +
+        '<div class="grow"><div>' + who(target, r.target) + '</div>' +
+        '<div class="muted">reported by ' + who(r.reporter_author, r.reporter) + ' · ' + esc(relTime(r.created_at)) + (r.resolved_at ? ' · resolved' : '') + '</div></div></div>' +
+        (r.comment ? '<blockquote class="report-comment">' + esc(r.comment) + '</blockquote>' : '') +
+        '<div class="report-statuses"></div>' +
+        '<div class="report-actions">' +
+        (r.resolved_at ? '' : '<button type="button" class="btn-outline btn-xs" data-do="resolve">Resolve</button>') +
+        (target && target.local ? '<button type="button" class="btn-outline btn-xs danger" data-do="suspend">Suspend @' + esc(target.username) + '</button>' : '') +
+        (target && !target.local && isAdmin ? '<button type="button" class="btn-outline btn-xs danger" data-do="block-domain">Block ' + esc(target.acct.split('@').pop()) + '</button>' : '') +
+        '</div>';
+      list.appendChild(card);
+      if (r.status_items.length) await renderStatuses(card.querySelector('.report-statuses'), r.status_items, { append: true });
+      for (const st of r.status_items) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn-outline btn-xs danger';
+        del.textContent = 'Delete note';
+        del.onclick = async () => {
+          if (!confirm('Delete this note for everyone on this server?')) return;
+          await act(() => api('/api/v1/admin/statuses?uri=' + encodeURIComponent(st.uri), { method: 'DELETE' }), 'Note deleted');
+          loadReports();
+        };
+        card.querySelector('.report-actions').appendChild(del);
+      }
+      card.querySelector('.report-actions').onclick = async (e) => {
+        const what = e.target.closest('[data-do]')?.dataset.do;
+        if (what === 'resolve') await act(() => api('/api/v1/admin/reports/' + r.id + '/resolve', { method: 'POST' }), 'Resolved');
+        if (what === 'suspend' && confirm('Suspend @' + target.username + '? They will be signed out and cannot log in.'))
+          await act(() => api('/api/v1/admin/users/' + encodeURIComponent(target.username) + '/suspend', { method: 'POST' }), 'Suspended');
+        if (what === 'block-domain') {
+          const domain = target.acct.split('@').pop();
+          if (confirm('Block ' + domain + '? Everything stored from it is removed.'))
+            await act(() => api('/api/v1/admin/domain_blocks', { method: 'POST', body: { domain, reason: 'report #' + r.id } }), 'Domain blocked');
+        }
+        if (what) loadReports();
+      };
+    }
+  }
+
+  async function act(fn, ok) {
+    try {
+      await fn();
+      toast(ok);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  async function loadUsers() {
+    const { items } = await api('/api/v1/admin/users?q=' + encodeURIComponent($('user-q').value));
+    const list = $('user-list');
+    if (!items.length) {
+      list.innerHTML = '<span class="muted">No users.</span>';
+      return;
+    }
+    list.innerHTML = items
+      .map((u) =>
+        '<div class="mini-row" data-user="' + esc(u.username) + '">' +
+        '<a class="grow" href="/@' + encodeURIComponent(u.username) + '"><b>' + esc(u.display_name || u.username) + '</b> <span class="muted">@' + esc(u.username) + '</span></a>' +
+        (u.suspended ? '<span class="vis-pill">suspended</span>' : '') +
+        (isAdmin && u.username !== viewer.username
+          ? '<select data-role aria-label="Role">' + ['user', 'moderator', 'admin'].map((r) => '<option' + (r === u.role ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>'
+          : '<span class="vis-pill">' + esc(u.role) + '</span>') +
+        (u.username !== viewer.username ? '<button type="button" class="btn-outline btn-xs' + (u.suspended ? '' : ' danger') + '" data-susp="' + (u.suspended ? '0' : '1') + '">' + (u.suspended ? 'Reinstate' : 'Suspend') + '</button>' : '') +
+        '</div>')
+      .join('');
+  }
+
+  let userTimer;
+  $('user-q').addEventListener('input', () => {
+    clearTimeout(userTimer);
+    userTimer = setTimeout(loadUsers, 250);
+  });
+  $('user-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-susp]');
+    if (!b) return;
+    const name = b.closest('[data-user]').dataset.user;
+    const on = b.dataset.susp === '1';
+    if (on && !confirm('Suspend @' + name + '?')) return;
+    await act(() => api('/api/v1/admin/users/' + encodeURIComponent(name) + '/suspend', { method: on ? 'POST' : 'DELETE' }), on ? 'Suspended' : 'Reinstated');
+    loadUsers();
+  });
+  $('user-list').addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-role]');
+    if (!sel) return;
+    const name = sel.closest('[data-user]').dataset.user;
+    await act(() => api('/api/v1/admin/users/' + encodeURIComponent(name) + '/role', { method: 'PUT', body: { role: sel.value } }), 'Role updated');
+  });
+
+  async function loadDomains() {
+    const { items } = await api('/api/v1/admin/domain_blocks');
+    $('domain-list').innerHTML = items.length
+      ? items.map((b) =>
+          '<div class="mini-row"><span class="grow"><b>' + esc(b.domain) + '</b>' + (b.reason ? ' <span class="muted">— ' + esc(b.reason) + '</span>' : '') + '</span>' +
+          '<button type="button" class="btn-outline btn-xs" data-unblock="' + esc(b.domain) + '">Unblock</button></div>').join('')
+      : '<span class="muted">No blocked domains.</span>';
+  }
+  $('domain-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const domain = $('domain-name').value.trim();
+    if (!confirm('Block ' + domain + '? Everything stored from it is removed.')) return;
+    await act(() => api('/api/v1/admin/domain_blocks', { method: 'POST', body: { domain, reason: $('domain-reason').value } }), 'Domain blocked');
+    $('domain-name').value = $('domain-reason').value = '';
+    loadDomains();
+  });
+  $('domain-list').addEventListener('click', async (e) => {
+    const d = e.target.closest('[data-unblock]')?.dataset.unblock;
+    if (!d) return;
+    await act(() => api('/api/v1/admin/domain_blocks?domain=' + encodeURIComponent(d), { method: 'DELETE' }), 'Unblocked');
+    loadDomains();
+  });
+
+  async function loadRelays() {
+    const { items } = await api('/api/v1/admin/relays');
+    $('relay-list').innerHTML = items.length
+      ? items.map((r) =>
+          '<div class="mini-row"><span class="grow">' + esc(r.actor) + '</span><span class="vis-pill">' + esc(r.state) + '</span>' +
+          '<button type="button" class="btn-outline btn-xs" data-relay="' + esc(r.actor) + '">Remove</button></div>').join('')
+      : '<span class="muted">No relays.</span>';
+  }
+  $('relay-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await act(() => api('/api/v1/admin/relays', { method: 'POST', body: { actor: $('relay-actor').value.trim() } }), 'Subscription sent');
+    $('relay-actor').value = '';
+    loadRelays();
+  });
+  $('relay-list').addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-relay]')?.dataset.relay;
+    if (!a) return;
+    await act(() => api('/api/v1/admin/relays?actor=' + encodeURIComponent(a), { method: 'DELETE' }), 'Relay removed');
+    loadRelays();
+  });
+
+  $('show-resolved').addEventListener('change', loadReports);
+  if (viewer && (viewer.role === 'admin' || viewer.role === 'moderator')) loadReports();
+</script>

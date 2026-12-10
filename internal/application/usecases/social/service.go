@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/insomeniacism/komunikasi/internal/application/repositories"
@@ -37,6 +38,7 @@ type Deps struct {
 	Attachments   repositories.AttachmentRepository
 	Reactions     repositories.ReactionRepository
 	Polls         repositories.PollRepository
+	Admin         repositories.AdminRepository
 	Fetcher       services.RemoteFetcher
 	Deliverer     services.ActivityDeliverer
 	Cache         services.CacheService
@@ -44,11 +46,18 @@ type Deps struct {
 	// HostDomain serves actors (https://HostDomain/users/x); AccountDomain is used in handles.
 	HostDomain    string
 	AccountDomain string
+	// Keys of the instance actor (/actor), used for relays and forwarded reports.
+	InstancePublicKey  string
+	InstancePrivateKey string
 }
 
 type Service struct {
 	Deps
 	now func() time.Time
+
+	blockMu   sync.Mutex
+	blocked   map[string]bool
+	blockedAt time.Time
 }
 
 func NewService(d Deps) *Service {
@@ -88,6 +97,9 @@ func (s *Service) isLocalURI(uri string) bool {
 func (s *Service) signer(u *models.User) *services.Signer {
 	if u == nil {
 		return nil
+	}
+	if u.ID == InstanceUserID {
+		return &services.Signer{KeyID: s.InstanceActorURI() + "#main-key", PrivateKeyPEM: u.PrivateKeyPEM}
 	}
 	return &services.Signer{KeyID: s.ActorURI(u.Username) + "#main-key", PrivateKeyPEM: u.PrivateKeyPEM}
 }

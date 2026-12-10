@@ -79,6 +79,9 @@ func (s *Service) ResolveActor(ctx context.Context, uri string, signer *services
 	if s.isLocalURI(uri) {
 		return nil, fmt.Errorf("%w: local actor", domerrors.ErrValidation)
 	}
+	if s.URIBlocked(ctx, uri) {
+		return nil, fmt.Errorf("%w: %s is blocked by this server", domerrors.ErrForbidden, hostOf(uri))
+	}
 	if !refresh {
 		if a, err := s.Actors.FindByID(ctx, uri); err == nil && s.now().Sub(a.UpdatedAt) < actorCacheTTL {
 			return a, nil
@@ -110,6 +113,9 @@ func (s *Service) ResolveActor(ctx context.Context, uri string, signer *services
 
 // ResolveAcct resolves user@domain through WebFinger.
 func (s *Service) ResolveAcct(ctx context.Context, user, domain string, signer *services.Signer) (*models.RemoteActor, error) {
+	if s.DomainBlocked(ctx, domain) {
+		return nil, fmt.Errorf("%w: %s is blocked by this server", domerrors.ErrForbidden, domain)
+	}
 	if a, err := s.Actors.FindByAcct(ctx, user, domain); err == nil && s.now().Sub(a.UpdatedAt) < actorCacheTTL {
 		return a, nil
 	}

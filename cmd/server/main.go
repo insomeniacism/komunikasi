@@ -60,6 +60,12 @@ func main() {
 	defer redisCache.Close()
 
 	userRepo := repositories.NewMariaUserRepository(sqlDB)
+	adminRepo := repositories.NewMariaAdminRepository(sqlDB)
+
+	// CLI: komunikasi-server admin role <username> <user|moderator|admin>
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		os.Exit(adminCommand(rootCtx, os.Args[2:], userRepo, adminRepo))
+	}
 	postRepo := repositories.NewMariaPostRepository(sqlDB)
 	sessionRepo := repositories.NewMariaSessionRepository(sqlDB)
 
@@ -85,6 +91,12 @@ func main() {
 	mediaUC := mediauc.NewUseCases(attachmentRepo, userRepo, mediaStore, media.NewProcessor(), cfg.AppDomain, logger)
 	postUC.SetMedia(mediaUC)
 
+	instancePub, instancePriv, err := instanceKeys(rootCtx, adminRepo, keyGen)
+	if err != nil {
+		logger.Error("instance_keys_failed", "error", err)
+		os.Exit(1)
+	}
+
 	fedClient := fedclient.NewClient("komunikasi/"+version+" (+https://"+cfg.AppDomain+"/)", cfg.FederationDevInsecure)
 	socialSvc := social.NewService(social.Deps{
 		Users:         userRepo,
@@ -101,13 +113,18 @@ func main() {
 		Attachments:   attachmentRepo,
 		Reactions:     repositories.NewMariaReactionRepository(sqlDB),
 		Polls:         repositories.NewMariaPollRepository(sqlDB),
+		Admin:         adminRepo,
 		Fetcher:       fedClient,
 		Deliverer:     fedClient,
 		Cache:         redisCache,
 		Logger:        logger,
 		HostDomain:    cfg.AppDomain,
 		AccountDomain: cfg.AppAccountDomain,
+
+		InstancePublicKey:  instancePub,
+		InstancePrivateKey: instancePriv,
 	})
+	postUC.SetUsers(userRepo)
 	postUC.SetPublisher(socialSvc)
 	go socialSvc.RunDeliveries(rootCtx)
 
@@ -121,6 +138,7 @@ func main() {
 		Instance:    httpadapter.NewInstanceController(authUC, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Social:      httpadapter.NewSocialController(socialSvc, authCtrl),
 		Media:       httpadapter.NewMediaController(mediaUC, socialSvc, authCtrl, cfg.MediaDir, cfg.MediaMaxBytes),
+		Admin:       httpadapter.NewAdminController(socialSvc, postUC, authCtrl),
 		Logger:      logger,
 		WebDistDir:  cfg.WebDistDir,
 	})

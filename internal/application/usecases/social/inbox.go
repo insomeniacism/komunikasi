@@ -58,6 +58,9 @@ func (s *Service) HandleInbox(ctx context.Context, signedBy string, body []byte)
 	if s.isLocalURI(actor) {
 		return fmt.Errorf("%w: local actor", domerrors.ErrValidation)
 	}
+	if s.URIBlocked(ctx, actor) {
+		return nil // federation with this domain is suspended
+	}
 
 	switch act.Type {
 	case "Follow":
@@ -65,7 +68,12 @@ func (s *Service) HandleInbox(ctx context.Context, signedBy string, body []byte)
 	case "Undo":
 		return s.onUndo(ctx, actor, act)
 	case "Accept", "Reject":
+		if s.onRelayResponse(ctx, actor, act.Type) {
+			return nil
+		}
 		return s.onFollowResponse(ctx, actor, act)
+	case "Flag":
+		return s.onFlag(ctx, actor, act.Object, act.Content)
 	case "Create":
 		return s.onCreate(ctx, actor, act.Object)
 	case "Update":
@@ -291,6 +299,9 @@ func (s *Service) onLike(ctx context.Context, actor string, act incoming) error 
 }
 
 func (s *Service) onAnnounce(ctx context.Context, actor string, act incoming) error {
+	if s.onRelayAnnounce(ctx, actor, act) {
+		return nil
+	}
 	object := objectRef(act.Object)
 	if object == "" {
 		return nil

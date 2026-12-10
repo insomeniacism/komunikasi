@@ -120,11 +120,27 @@ func (c *ActivityPubController) Actor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if user.SuspendedAt != nil {
+		writeJSON(w, http.StatusGone, map[string]string{"error": "account suspended"})
+		return
+	}
 	if !wantsActivityJSON(r) {
 		http.Redirect(w, r, "/@"+url.PathEscape(user.Username), http.StatusFound)
 		return
 	}
 	writeActivity(w, c.social.ActorObject(user))
+}
+
+// InstanceActor serves the server's Application actor (/actor).
+func (c *ActivityPubController) InstanceActor(w http.ResponseWriter, r *http.Request) {
+	writeActivity(w, c.social.InstanceActorObject())
+}
+
+func (c *ActivityPubController) InstanceOutbox(w http.ResponseWriter, r *http.Request) {
+	writeActivity(w, map[string]any{
+		"@context": "https://www.w3.org/ns/activitystreams", "id": "https://" + c.hostDomain + "/actor/outbox",
+		"type": "OrderedCollection", "totalItems": 0, "orderedItems": []any{},
+	})
 }
 
 func (c *ActivityPubController) Outbox(w http.ResponseWriter, r *http.Request) {
@@ -210,6 +226,10 @@ func (c *ActivityPubController) Inbox(w http.ResponseWriter, r *http.Request) {
 	sig, err := federation.ParseSignature(r)
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "signature required"})
+		return
+	}
+	if c.social.URIBlocked(r.Context(), sig.KeyID) {
+		w.WriteHeader(http.StatusAccepted) // blocked domain: drop without fetching its key
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

@@ -19,10 +19,14 @@ func NewMariaUserRepository(db *sql.DB) *MariaUserRepository {
 }
 
 func (r *MariaUserRepository) Create(ctx context.Context, u *models.User) error {
-	const q = `INSERT INTO users (id, username, display_name, password_hash, bio, public_key_pem, private_key_pem, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	role := u.Role
+	if role == "" {
+		role = models.RoleUser
+	}
+	const q = `INSERT INTO users (id, username, display_name, password_hash, bio, public_key_pem, private_key_pem, role, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := r.db.ExecContext(ctx, q,
-		u.ID, u.Username, u.DisplayName, u.PasswordHash, u.Bio, u.PublicKeyPEM, u.PrivateKeyPEM, u.CreatedAt, u.UpdatedAt,
+		u.ID, u.Username, u.DisplayName, u.PasswordHash, u.Bio, u.PublicKeyPEM, u.PrivateKeyPEM, role, u.CreatedAt, u.UpdatedAt,
 	)
 	return err
 }

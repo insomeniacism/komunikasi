@@ -93,7 +93,9 @@ import Icon from '../components/Icon.astro';
         if (b.dataset.mod === 'report') {
           const comment = prompt('Report @' + account.author.acct + ' to the moderators of this server. Reason (optional):');
           if (comment === null) return;
-          await api('/api/v1/reports', { method: 'POST', body: { acct: account.author.acct, comment, statuses: [] } });
+          const remote = !account.author.local;
+          const forward = remote && confirm('Also send an anonymous copy of the report to ' + account.author.acct.split('@').pop() + '?');
+          await api('/api/v1/reports', { method: 'POST', body: { acct: account.author.acct, comment, statuses: [], forward } });
           return toast('Report sent. Thank you.');
         }
         const on = b.dataset.mod === 'mute' ? rel.muting : rel.blocking;

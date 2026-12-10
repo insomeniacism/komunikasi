@@ -38,6 +38,7 @@ type MediaService interface {
 }
 
 type PostUseCases struct {
+	users     repositories.UserRepository
 	posts     repositories.PostRepository
 	cache     services.CacheService
 	domain    string
@@ -193,13 +194,28 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 }
 
 // Delete removes the author's own post and federates the deletion.
+// SetUsers lets moderators delete notes of other local users.
+func (uc *PostUseCases) SetUsers(users repositories.UserRepository) { uc.users = users }
+
 func (uc *PostUseCases) Delete(ctx context.Context, author *models.User, id string) error {
 	post, err := uc.posts.FindByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	if author == nil || post.UserID != author.ID {
+	if author == nil {
 		return domerrors.ErrForbidden
+	}
+	if post.UserID != author.ID {
+		// Moderators may remove other people's notes; federate as the author.
+		staff := author.Role == models.RoleAdmin || author.Role == models.RoleModerator
+		if !staff || uc.users == nil {
+			return domerrors.ErrForbidden
+		}
+		owner, err := uc.users.FindByID(ctx, post.UserID)
+		if err != nil {
+			return err
+		}
+		author = owner
 	}
 	if err := uc.posts.Delete(ctx, id); err != nil {
 		return err

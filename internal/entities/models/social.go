@@ -199,6 +199,41 @@ type Report struct {
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
+// DomainBlock suspends federation with a domain (and its subdomains).
+type DomainBlock struct {
+	Domain    string    `json:"domain"`
+	Reason    string    `json:"reason"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Relay is a subscription of the instance actor to an ActivityPub relay.
+type Relay struct {
+	Actor     string    `json:"actor"`
+	Inbox     string    `json:"inbox"`
+	State     string    `json:"state"` // pending, accepted, rejected
+	FollowID  string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// AdminUser is a local account as shown to staff.
+type AdminUser struct {
+	ID          string     `json:"id"`
+	Username    string     `json:"username"`
+	DisplayName string     `json:"display_name"`
+	Role        string     `json:"role"`
+	Suspended   bool       `json:"suspended"`
+	SuspendedAt *time.Time `json:"suspended_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// AdminReport is a report with its parties resolved for display.
+type AdminReport struct {
+	*Report
+	ReporterAuthor *Author   `json:"reporter_author,omitempty"`
+	TargetAuthor   *Author   `json:"target_author,omitempty"`
+	StatusItems    []*Status `json:"status_items"`
+}
+
 // TagCount is a hashtag with its usage count.
 type TagCount struct {
 	Tag   string `json:"tag"`

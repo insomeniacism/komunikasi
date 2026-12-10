@@ -18,6 +18,7 @@ type RouterDeps struct {
 	Instance    *InstanceController
 	Social      *SocialController
 	Media       *MediaController
+	Admin       *AdminController
 	Logger      *slog.Logger
 	WebDistDir  string
 }
@@ -61,6 +62,21 @@ func NewRouter(deps RouterDeps) http.Handler {
 		mux.HandleFunc("GET /api/v1/statuses", sc.Status)
 		mux.HandleFunc("POST /api/v1/statuses/like", sc.Like)
 		mux.HandleFunc("DELETE /api/v1/statuses/like", sc.Like)
+		if ac := deps.Admin; ac != nil {
+			mux.HandleFunc("GET /api/v1/admin/reports", ac.Reports)
+			mux.HandleFunc("POST /api/v1/admin/reports/{id}/resolve", ac.ResolveReport)
+			mux.HandleFunc("GET /api/v1/admin/users", ac.Users)
+			mux.HandleFunc("POST /api/v1/admin/users/{username}/suspend", ac.Suspend)
+			mux.HandleFunc("DELETE /api/v1/admin/users/{username}/suspend", ac.Suspend)
+			mux.HandleFunc("PUT /api/v1/admin/users/{username}/role", ac.SetRole)
+			mux.HandleFunc("DELETE /api/v1/admin/statuses", ac.DeleteStatus)
+			mux.HandleFunc("GET /api/v1/admin/domain_blocks", ac.DomainBlocks)
+			mux.HandleFunc("POST /api/v1/admin/domain_blocks", ac.BlockDomain)
+			mux.HandleFunc("DELETE /api/v1/admin/domain_blocks", ac.UnblockDomain)
+			mux.HandleFunc("GET /api/v1/admin/relays", ac.Relays)
+			mux.HandleFunc("POST /api/v1/admin/relays", ac.AddRelay)
+			mux.HandleFunc("DELETE /api/v1/admin/relays", ac.RemoveRelay)
+		}
 		mux.HandleFunc("POST /api/v1/statuses/react", sc.React)
 		mux.HandleFunc("DELETE /api/v1/statuses/react", sc.React)
 		mux.HandleFunc("POST /api/v1/statuses/vote", sc.Vote)
@@ -102,6 +118,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 	mux.HandleFunc("GET /users/{username}/following", deps.ActivityPub.Following)
 	mux.HandleFunc("POST /users/{username}/inbox", deps.ActivityPub.Inbox)
 	mux.HandleFunc("POST /inbox", deps.ActivityPub.Inbox)
+	mux.HandleFunc("GET /actor", deps.ActivityPub.InstanceActor)
+	mux.HandleFunc("POST /actor/inbox", deps.ActivityPub.Inbox)
+	mux.HandleFunc("GET /actor/outbox", deps.ActivityPub.InstanceOutbox)
 	mux.HandleFunc("GET /users/{username}/posts/{postId}", deps.ActivityPub.Note)
 	mux.HandleFunc("GET /users/{username}/posts/{postId}/activity", deps.ActivityPub.NoteActivity)
 

@@ -145,6 +145,31 @@ type DeliveryRepository interface {
 	Reschedule(ctx context.Context, id int64, attempts int, next time.Time, lastErr string) error
 }
 
+// AdminRepository stores instance-wide settings and moderation state.
+type AdminRepository interface {
+	GetSetting(ctx context.Context, key string) (string, error)
+	SetSetting(ctx context.Context, key, value string) error
+
+	DomainBlocks(ctx context.Context) ([]models.DomainBlock, error)
+	AddDomainBlock(ctx context.Context, b models.DomainBlock) error
+	RemoveDomainBlock(ctx context.Context, domain string) error
+	// PurgeDomain removes follows, remote content and interactions of actors on domain.
+	PurgeDomain(ctx context.Context, domain string) error
+
+	Relays(ctx context.Context) ([]models.Relay, error)
+	FindRelay(ctx context.Context, actor string) (*models.Relay, error)
+	SaveRelay(ctx context.Context, r models.Relay) error
+	SetRelayState(ctx context.Context, actor, state string) error
+	RemoveRelay(ctx context.Context, actor string) error
+
+	ListUsers(ctx context.Context, query string, limit int) ([]models.AdminUser, error)
+	SetRole(ctx context.Context, userID, role string) error
+	// SetSuspended suspends (non-nil time) or reinstates a user; suspending ends sessions.
+	SetSuspended(ctx context.Context, userID string, at *time.Time) error
+	// FirstUser reports whether there are no users yet.
+	CountAdmins(ctx context.Context) (int, error)
+}
+
 // ReactionRepository stores emoji reactions (actors and objects are URIs).
 type ReactionRepository interface {
 	Add(ctx context.Context, object, actor, emoji, activityID string) error

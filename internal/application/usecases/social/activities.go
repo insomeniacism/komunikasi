@@ -197,7 +197,7 @@ func (s *Service) deliver(ctx context.Context, user *models.User, activity Activ
 	uniq := make([]string, 0, len(inboxes))
 	seen := make(map[string]bool)
 	for _, in := range inboxes {
-		if in != "" && !seen[in] && !s.isLocalURI(in) {
+		if in != "" && !seen[in] && !s.isLocalURI(in) && !s.URIBlocked(ctx, in) {
 			seen[in] = true
 			uniq = append(uniq, in)
 		}
@@ -268,6 +268,10 @@ func (s *Service) processDeliveries(ctx context.Context) {
 	done := make(chan struct{}, len(due))
 	for _, d := range due {
 		u, ok := users[d.UserID]
+		if !ok && d.UserID == InstanceUserID {
+			u, ok = s.instanceUser(), true
+			users[d.UserID] = u
+		}
 		if !ok {
 			if u, err = s.Users.FindByID(ctx, d.UserID); err != nil {
 				_ = s.Deliveries.Delete(ctx, d.ID) // signer is gone

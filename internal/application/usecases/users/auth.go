@@ -114,7 +114,13 @@ func (uc *AuthUseCases) Register(ctx context.Context, input RegisterInput) (*Aut
 		return nil, err
 	}
 
+	// The first account on a fresh server administers it.
+	role := models.RoleUser
+	if n, err := uc.users.Count(ctx); err == nil && n == 0 {
+		role = models.RoleAdmin
+	}
 	user := &models.User{
+		Role:          role,
 		ID:            id,
 		Username:      username,
 		DisplayName:   displayName,
@@ -154,6 +160,9 @@ func (uc *AuthUseCases) Login(ctx context.Context, input LoginInput) (*AuthResul
 	if err := uc.hasher.Compare(user.PasswordHash, input.Password); err != nil {
 		return nil, fmt.Errorf("%w: invalid credentials", domerrors.ErrUnauthorized)
 	}
+	if user.SuspendedAt != nil {
+		return nil, fmt.Errorf("%w: this account is suspended", domerrors.ErrForbidden)
+	}
 
 	session, err := uc.createSession(ctx, user.ID, time.Now().UTC())
 	if err != nil {
@@ -192,6 +201,10 @@ func (uc *AuthUseCases) Authenticate(ctx context.Context, token string) (*models
 			return nil, domerrors.ErrUnauthorized
 		}
 		return nil, err
+	}
+	if user.SuspendedAt != nil {
+		_ = uc.sessions.DeleteByToken(ctx, token)
+		return nil, fmt.Errorf("%w: this account is suspended", domerrors.ErrUnauthorized)
 	}
 	return user, nil
 }
