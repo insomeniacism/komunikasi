@@ -44,13 +44,14 @@ func (c *PostController) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Content        string   `json:"content"`
-		Visibility     string   `json:"visibility"`
-		ReplyToID      string   `json:"reply_to_id"`
-		InReplyTo      string   `json:"in_reply_to"`
-		ContentWarning string   `json:"content_warning"`
-		MediaIDs       []string `json:"media_ids"`
-		Sensitive      bool     `json:"sensitive"`
+		Content        string           `json:"content"`
+		Visibility     string           `json:"visibility"`
+		ReplyToID      string           `json:"reply_to_id"`
+		InReplyTo      string           `json:"in_reply_to"`
+		ContentWarning string           `json:"content_warning"`
+		MediaIDs       []string         `json:"media_ids"`
+		Sensitive      bool             `json:"sensitive"`
+		Poll           *posts.PollInput `json:"poll"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, domerrors.ErrValidation)
@@ -66,6 +67,7 @@ func (c *PostController) Create(w http.ResponseWriter, r *http.Request) {
 		ContentWarning: body.ContentWarning,
 		MediaIDs:       body.MediaIDs,
 		Sensitive:      body.Sensitive,
+		Poll:           body.Poll,
 	})
 	if err != nil {
 		writeError(w, err)

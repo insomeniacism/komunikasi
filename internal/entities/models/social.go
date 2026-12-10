@@ -22,7 +22,38 @@ const (
 	NotifyMention  = "mention"
 	NotifyReply    = "reply"
 	NotifyRequest  = "follow_request"
+	NotifyReaction = "reaction"
 )
+
+// ReactionCount is an emoji reaction on a status, aggregated.
+type ReactionCount struct {
+	Emoji string `json:"emoji"`
+	Count int    `json:"count"`
+	Me    bool   `json:"me"`
+}
+
+type PollOption struct {
+	Title string `json:"title"`
+	Votes int    `json:"votes"`
+}
+
+// Poll attached to a status (local or remote).
+type Poll struct {
+	Options     []PollOption `json:"options"`
+	Multiple    bool         `json:"multiple"`
+	ExpiresAt   *time.Time   `json:"expires_at,omitempty"`
+	Expired     bool         `json:"expired"`
+	VotersCount int          `json:"voters_count"`
+	Voted       bool         `json:"voted"`
+	OwnVotes    []int        `json:"own_votes"`
+
+	StatusURI string `json:"-"`
+}
+
+// Closed reports whether voting has ended at time now.
+func (p *Poll) Closed(now time.Time) bool {
+	return p.ExpiresAt != nil && !now.Before(*p.ExpiresAt)
+}
 
 // RemoteActor is a cached copy of an actor on another server.
 type RemoteActor struct {
@@ -72,6 +103,7 @@ type RemoteNote struct {
 	Visibility     string
 	Published      time.Time
 	Sensitive      bool
+	Poll           *Poll
 	Tags           []string     // hashtags (stored separately)
 	Attachments    []Attachment // stored separately
 }
@@ -89,25 +121,27 @@ type Author struct {
 
 // Status is the unified read model for local posts and remote notes.
 type Status struct {
-	ID             string       `json:"id,omitempty"` // local post id
-	URI            string       `json:"uri"`
-	URL            string       `json:"url"`
-	Local          bool         `json:"local"`
-	Author         Author       `json:"author"`
-	Content        string       `json:"content"`
-	ContentWarning string       `json:"content_warning,omitempty"`
-	Visibility     string       `json:"visibility"`
-	InReplyTo      string       `json:"in_reply_to,omitempty"`
-	Sensitive      bool         `json:"sensitive"`
-	Attachments    []Attachment `json:"attachments"`
-	CreatedAt      time.Time    `json:"created_at"`
-	Likes          int          `json:"likes"`
-	Boosts         int          `json:"boosts"`
-	Replies        int          `json:"replies"`
-	Liked          bool         `json:"liked"`
-	Boosted        bool         `json:"boosted"`
-	BoostedBy      *Author      `json:"boosted_by,omitempty"`
-	SortAt         time.Time    `json:"sort_at"`
+	ID             string          `json:"id,omitempty"` // local post id
+	URI            string          `json:"uri"`
+	URL            string          `json:"url"`
+	Local          bool            `json:"local"`
+	Author         Author          `json:"author"`
+	Content        string          `json:"content"`
+	ContentWarning string          `json:"content_warning,omitempty"`
+	Visibility     string          `json:"visibility"`
+	InReplyTo      string          `json:"in_reply_to,omitempty"`
+	Sensitive      bool            `json:"sensitive"`
+	Attachments    []Attachment    `json:"attachments"`
+	Reactions      []ReactionCount `json:"reactions"`
+	Poll           *Poll           `json:"poll,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	Likes          int             `json:"likes"`
+	Boosts         int             `json:"boosts"`
+	Replies        int             `json:"replies"`
+	Liked          bool            `json:"liked"`
+	Boosted        bool            `json:"boosted"`
+	BoostedBy      *Author         `json:"boosted_by,omitempty"`
+	SortAt         time.Time       `json:"sort_at"`
 }
 
 type Notification struct {
@@ -115,6 +149,7 @@ type Notification struct {
 	Type      string    `json:"type"`
 	Actor     Author    `json:"actor"`
 	Status    *Status   `json:"status,omitempty"`
+	Emoji     string    `json:"emoji,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	Read      bool      `json:"read"`
 }
@@ -126,6 +161,7 @@ type RawNotification struct {
 	Type      string
 	Actor     string
 	Object    string
+	Extra     string // e.g. the emoji of a reaction
 	CreatedAt time.Time
 	Read      bool
 }

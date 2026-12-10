@@ -171,6 +171,54 @@ func (c *SocialController) interact(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, http.StatusOK, map[string]any{"status": st})
 }
 
+// React adds (POST) or removes (DELETE) an emoji reaction: ?id= or ?uri=, &emoji=.
+func (c *SocialController) React(w http.ResponseWriter, r *http.Request) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	uri, ok := c.statusURI(w, r, u)
+	if !ok {
+		return
+	}
+	emoji := r.URL.Query().Get("emoji")
+	fn := c.social.React
+	if r.Method == http.MethodDelete {
+		fn = c.social.Unreact
+	}
+	st, err := fn(r.Context(), u, uri, emoji)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": st})
+}
+
+// Vote casts poll votes: body {"choices":[0,2]}.
+func (c *SocialController) Vote(w http.ResponseWriter, r *http.Request) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	uri, ok := c.statusURI(w, r, u)
+	if !ok {
+		return
+	}
+	var body struct {
+		Choices []int `json:"choices"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		writeError(w, domerrors.ErrValidation)
+		return
+	}
+	st, err := c.social.Vote(r.Context(), u, uri, body.Choices)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": st})
+}
+
 func (c *SocialController) Notifications(w http.ResponseWriter, r *http.Request) {
 	u := c.requireUser(w, r)
 	if u == nil {

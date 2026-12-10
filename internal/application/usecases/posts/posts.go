@@ -68,6 +68,7 @@ type CreatePostInput struct {
 	ContentWarning string
 	MediaIDs       []string
 	Sensitive      bool
+	Poll           *PollInput
 }
 
 func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*models.Post, error) {
@@ -82,6 +83,17 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		}
 		var err error
 		if attachments, err = uc.media.Claim(ctx, input.Author.ID, input.MediaIDs); err != nil {
+			return nil, err
+		}
+	}
+
+	var poll *models.Poll
+	if input.Poll != nil {
+		if len(attachments) > 0 {
+			return nil, fmt.Errorf("%w: a post cannot have both a poll and attachments", domerrors.ErrValidation)
+		}
+		var err error
+		if poll, err = BuildPoll(input.Poll.Options, input.Poll.ExpiresIn, input.Poll.Multiple, time.Now().UTC()); err != nil {
 			return nil, err
 		}
 	}
@@ -150,6 +162,7 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		ContentWarning: cw,
 		Sensitive:      input.Sensitive || cw != "",
 		Attachments:    attachments,
+		Poll:           poll,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}

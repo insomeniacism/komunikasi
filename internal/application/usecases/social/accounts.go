@@ -169,7 +169,7 @@ func (s *Service) Notifications(ctx context.Context, viewer *models.User, before
 		if hidden[n.Actor] {
 			continue
 		}
-		item := &models.Notification{ID: n.ID, Type: n.Type, Actor: authors[n.Actor], CreatedAt: n.CreatedAt, Read: n.Read}
+		item := &models.Notification{ID: n.ID, Type: n.Type, Actor: authors[n.Actor], Emoji: n.Extra, CreatedAt: n.CreatedAt, Read: n.Read}
 		if n.Object != "" {
 			item.Status = byURI[n.Object]
 			if item.Status == nil {
@@ -232,10 +232,23 @@ func (s *Service) localAuthor(u *models.User) models.Author {
 		DisplayName: u.DisplayName, Local: true, Avatar: u.AvatarURL}
 }
 
-// withAttachments loads attachments for local posts that do not have them yet.
+// withAttachments loads attachments (and polls with current counts) for local posts.
 func (s *Service) withAttachments(ctx context.Context, posts ...*models.Post) {
 	if s.Attachments == nil {
 		return
+	}
+	if s.Statuses != nil {
+		uris := make([]string, 0, len(posts))
+		for _, p := range posts {
+			uris = append(uris, p.URI)
+		}
+		if byURI, err := s.Statuses.ByURIs(ctx, uris, ""); err == nil {
+			for _, p := range posts {
+				if st := byURI[p.URI]; st != nil && st.Poll != nil {
+					p.Poll = st.Poll
+				}
+			}
+		}
 	}
 	uris := make([]string, 0, len(posts))
 	for _, p := range posts {

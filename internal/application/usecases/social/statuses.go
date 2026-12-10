@@ -219,6 +219,12 @@ type noteDoc struct {
 	Tag          json.RawMessage `json:"tag"`
 	Attachment   json.RawMessage `json:"attachment"`
 	Sensitive    bool            `json:"sensitive"`
+	Name         string          `json:"name"`
+	OneOf        json.RawMessage `json:"oneOf"`
+	AnyOf        json.RawMessage `json:"anyOf"`
+	EndTime      string          `json:"endTime"`
+	Closed       string          `json:"closed"`
+	VotersCount  int             `json:"votersCount"`
 }
 
 const maxRemoteAttachments = 8
@@ -333,6 +339,9 @@ func (n *noteDoc) toRemoteNote() (*models.RemoteNote, []string) {
 		Sensitive:      n.Sensitive,
 		Attachments:    parseAttachments(n.Attachment),
 	}
+	if n.Type == "Question" {
+		note.Poll = parseQuestion(n)
+	}
 	if t, err := time.Parse(time.RFC3339, n.Published); err == nil {
 		note.Published = t.UTC()
 	}
@@ -400,6 +409,12 @@ func (s *Service) storeNote(ctx context.Context, note *models.RemoteNote, addres
 	}
 	if s.Attachments != nil {
 		if err := s.Attachments.ReplaceRemote(ctx, note.URI, note.Attachments); err != nil {
+			return err
+		}
+	}
+	if note.Poll != nil && s.Polls != nil {
+		note.Poll.StatusURI = note.URI
+		if err := s.Polls.Save(ctx, note.Poll); err != nil {
 			return err
 		}
 	}
@@ -574,6 +589,12 @@ func (s *Service) Published(ctx context.Context, author *models.User, p *models.
 		}
 		if err := s.Meta.SetRecipients(ctx, p.URI, recipients); err != nil {
 			s.Logger.Error("recipients_store_failed", "error", err)
+		}
+	}
+	if p.Poll != nil {
+		p.Poll.StatusURI = p.URI
+		if err := s.Polls.Save(ctx, p.Poll); err != nil {
+			s.Logger.Error("poll_store_failed", "error", err)
 		}
 	}
 	if p.Visibility == models.VisibilityPublic {

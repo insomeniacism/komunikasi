@@ -99,6 +99,8 @@ func main() {
 		Moderation:    repositories.NewMariaModerationRepository(sqlDB),
 		Meta:          repositories.NewMariaMetaRepository(sqlDB),
 		Attachments:   attachmentRepo,
+		Reactions:     repositories.NewMariaReactionRepository(sqlDB),
+		Polls:         repositories.NewMariaPollRepository(sqlDB),
 		Fetcher:       fedClient,
 		Deliverer:     fedClient,
 		Cache:         redisCache,

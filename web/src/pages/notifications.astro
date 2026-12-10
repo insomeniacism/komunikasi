@@ -30,11 +30,13 @@ import Base from '../layouts/Base.astro';
     announce: ['boosted your note', 'boost'],
     mention: ['mentioned you', 'reply'],
     reply: ['replied to your note', 'reply'],
+    reaction: ['reacted to your note', 'like'],
   };
   let lastID = 0;
 
   function row(n) {
-    const [label, ic] = LABELS[n.type] || [n.type, 'link'];
+    let [label, ic] = LABELS[n.type] || [n.type, 'link'];
+    if (n.type === 'reaction' && n.emoji) label = 'reacted ' + n.emoji + ' to your note';
     const who = '<a href="' + profilePath(n.actor) + '" class="post-author">' + esc(n.actor.display_name || n.actor.username) + '</a>';
     const s = n.status;
     const excerpt = s

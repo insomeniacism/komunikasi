@@ -122,6 +122,9 @@ func (s *Service) NoteObject(p *models.Post) Activity {
 	if p.InReplyTo != "" {
 		note["inReplyTo"] = p.InReplyTo
 	}
+	if p.Poll != nil {
+		questionFields(note, p.Poll, s.now())
+	}
 	if len(p.Attachments) > 0 {
 		atts := make([]Activity, 0, len(p.Attachments))
 		for _, a := range p.Attachments {

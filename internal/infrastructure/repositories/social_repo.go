@@ -285,13 +285,13 @@ func NewMariaNotificationRepository(db *sql.DB) *MariaNotificationRepository {
 }
 
 func (r *MariaNotificationRepository) Create(ctx context.Context, n *models.RawNotification) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO notifications (user_id, type, actor, object, created_at)
-		VALUES (?, ?, ?, ?, ?)`, n.UserID, n.Type, n.Actor, n.Object, n.CreatedAt)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO notifications (user_id, type, actor, object, extra, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, n.UserID, n.Type, n.Actor, n.Object, n.Extra, n.CreatedAt)
 	return err
 }
 
 func (r *MariaNotificationRepository) List(ctx context.Context, userID string, beforeID int64, limit int) ([]*models.RawNotification, error) {
-	q := `SELECT id, user_id, type, actor, object, created_at, read_at IS NOT NULL FROM notifications WHERE user_id = ?`
+	q := `SELECT id, user_id, type, actor, object, extra, created_at, read_at IS NOT NULL FROM notifications WHERE user_id = ?`
 	args := []any{userID}
 	if beforeID > 0 {
 		q += ` AND id < ?`
@@ -307,7 +307,7 @@ func (r *MariaNotificationRepository) List(ctx context.Context, userID string, b
 	out := make([]*models.RawNotification, 0)
 	for rows.Next() {
 		var n models.RawNotification
-		if err := rows.Scan(&n.ID, &n.UserID, &n.Type, &n.Actor, &n.Object, &n.CreatedAt, &n.Read); err != nil {
+		if err := rows.Scan(&n.ID, &n.UserID, &n.Type, &n.Actor, &n.Object, &n.Extra, &n.CreatedAt, &n.Read); err != nil {
 			return nil, err
 		}
 		out = append(out, &n)

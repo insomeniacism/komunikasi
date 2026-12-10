@@ -278,6 +278,13 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 		}
 	}
 
+	if err := r.hydrateReactions(ctx, out, found, viewer); err != nil {
+		return nil, err
+	}
+	if err := r.hydratePolls(ctx, out, found, viewer); err != nil {
+		return nil, err
+	}
+
 	// Like / boost counts.
 	rows, err = r.db.QueryContext(ctx, `SELECT object, type, COUNT(*) FROM interactions
 		WHERE object IN (`+fph+`) GROUP BY object, type`, fargs...)
@@ -467,4 +474,73 @@ func (r *MariaStatusRepository) SearchAccounts(ctx context.Context, q string, li
 		out = append(out, models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL, Avatar: a.AvatarURL})
 	}
 	return out, rows.Err()
+}
+
+func (r *MariaStatusRepository) hydrateReactions(ctx context.Context, out map[string]*models.Status, uris []string, viewer string) error {
+	for _, s := range out {
+		s.Reactions = []models.ReactionCount{}
+	}
+	ph, args := placeholders(uris)
+	rows, err := r.db.QueryContext(ctx, `SELECT object, emoji, COUNT(*), SUM(actor = ?) FROM reactions
+		WHERE object IN (`+ph+`) GROUP BY object, emoji ORDER BY MIN(created_at)`, append([]any{viewer}, args...)...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var obj string
+		var rc models.ReactionCount
+		var mine int
+		if err := rows.Scan(&obj, &rc.Emoji, &rc.Count, &mine); err != nil {
+			return err
+		}
+		rc.Me = mine > 0
+		if s := out[obj]; s != nil {
+			s.Reactions = append(s.Reactions, rc)
+		}
+	}
+	return rows.Err()
+}
+
+func (r *MariaStatusRepository) hydratePolls(ctx context.Context, out map[string]*models.Status, uris []string, viewer string) error {
+	repo := &MariaPollRepository{db: r.db}
+	polls, err := repo.ForStatuses(ctx, uris)
+	if err != nil || len(polls) == 0 {
+		return err
+	}
+	var local []string
+	pollURIs := make([]string, 0, len(polls))
+	for uri := range polls {
+		pollURIs = append(pollURIs, uri)
+		if out[uri] != nil && out[uri].Local {
+			local = append(local, uri)
+		}
+	}
+	counts, voters, err := repo.Tally(ctx, local)
+	if err != nil {
+		return err
+	}
+	own, err := repo.OwnVotes(ctx, pollURIs, viewer)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	for uri, p := range polls {
+		s := out[uri]
+		if s == nil {
+			continue
+		}
+		if s.Local {
+			for i := range p.Options {
+				p.Options[i].Votes = counts[uri][i]
+			}
+			p.VotersCount = voters[uri]
+		}
+		if v := own[uri]; v != nil {
+			p.OwnVotes, p.Voted = v, true
+		}
+		p.Expired = p.Closed(now)
+		s.Poll = p
+	}
+	return nil
 }

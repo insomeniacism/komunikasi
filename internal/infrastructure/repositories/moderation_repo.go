@@ -180,6 +180,9 @@ func (r *MariaMetaRepository) DeleteStatus(ctx context.Context, uri string) erro
 		`DELETE FROM interactions WHERE object = ?`,
 		`DELETE FROM notifications WHERE object = ?`,
 		`DELETE FROM attachments WHERE status_uri = ? AND file_name = ''`,
+		`DELETE FROM reactions WHERE object = ?`,
+		`DELETE FROM polls WHERE status_uri = ?`,
+		`DELETE FROM poll_votes WHERE status_uri = ?`,
 	} {
 		if _, err := r.db.ExecContext(ctx, q, uri); err != nil {
 			return err

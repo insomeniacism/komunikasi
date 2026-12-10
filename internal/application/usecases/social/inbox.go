@@ -13,10 +13,13 @@ import (
 )
 
 type incoming struct {
-	ID     string          `json:"id"`
-	Type   string          `json:"type"`
-	Actor  json.RawMessage `json:"actor"`
-	Object json.RawMessage `json:"object"`
+	ID      string          `json:"id"`
+	Type    string          `json:"type"`
+	Actor   json.RawMessage `json:"actor"`
+	Object  json.RawMessage `json:"object"`
+	Content string          `json:"content"`
+	// Misskey sends reactions as Like with this field.
+	MisskeyReaction string `json:"_misskey_reaction"`
 }
 
 // innerObject is the minimal view of an embedded activity/object.
@@ -70,7 +73,12 @@ func (s *Service) HandleInbox(ctx context.Context, signedBy string, body []byte)
 	case "Delete":
 		return s.onDelete(ctx, actor, act.Object)
 	case "Like":
+		if emoji := firstNonEmpty(act.MisskeyReaction, act.Content); emoji != "" {
+			return s.onReaction(ctx, actor, act, emoji)
+		}
 		return s.onLike(ctx, actor, act)
+	case "EmojiReact":
+		return s.onReaction(ctx, actor, act, act.Content)
 	case "Announce":
 		return s.onAnnounce(ctx, actor, act)
 	case "Block":
@@ -149,7 +157,8 @@ func (s *Service) onUndo(ctx context.Context, actor string, act incoming) error 
 	switch inner.Type {
 	case "Follow":
 		return s.Follows.Delete(ctx, actor, objectRef(inner.Object))
-	case "Like":
+	case "Like", "EmojiReact":
+		_ = s.Reactions.RemoveByActivity(ctx, inner.ID, actor)
 		return s.Interactions.Remove(ctx, models.InteractionLike, actor, objectRef(inner.Object))
 	case "Announce":
 		return s.Interactions.Remove(ctx, models.InteractionAnnounce, actor, objectRef(inner.Object))
@@ -187,6 +196,9 @@ func (s *Service) onCreate(ctx context.Context, actor string, raw json.RawMessag
 	}
 	var doc noteDoc
 	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	if federation.FirstURL(doc.AttributedTo, "") == actor && s.onPollVote(ctx, actor, &doc) {
 		return nil
 	}
 	note, addressed := doc.toRemoteNote()
@@ -248,6 +260,7 @@ func (s *Service) onDelete(ctx context.Context, actor string, raw json.RawMessag
 		// Account deletion: forget everything about the actor.
 		_ = s.Notes.DeleteByActor(ctx, actor)
 		_ = s.Interactions.DeleteByActor(ctx, actor)
+		_ = s.Reactions.DeleteByActor(ctx, actor)
 		_ = s.Follows.DeleteAllFor(ctx, actor)
 		_ = s.Deps.Notifications.DeleteFor(ctx, actor, "")
 		return s.Actors.Delete(ctx, actor)
@@ -328,4 +341,13 @@ func (s *Service) onBlock(ctx context.Context, actor string, act incoming) error
 	_ = s.Follows.Delete(ctx, actor, target)
 	_ = s.Follows.Delete(ctx, target, actor)
 	return s.Moderation.Block(ctx, actor, target, act.ID, s.now())
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

@@ -49,6 +49,7 @@ type Post struct {
 	Mentions       []Mention    `json:"mentions,omitempty"`
 	Sensitive      bool         `json:"sensitive"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
+	Poll           *Poll        `json:"poll,omitempty"`
 	CreatedAt      time.Time    `json:"created_at"`
 	UpdatedAt      time.Time    `json:"updated_at"`
 }

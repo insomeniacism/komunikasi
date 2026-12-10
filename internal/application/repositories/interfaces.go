@@ -145,6 +145,26 @@ type DeliveryRepository interface {
 	Reschedule(ctx context.Context, id int64, attempts int, next time.Time, lastErr string) error
 }
 
+// ReactionRepository stores emoji reactions (actors and objects are URIs).
+type ReactionRepository interface {
+	Add(ctx context.Context, object, actor, emoji, activityID string) error
+	// Remove deletes a reaction and returns its activity id.
+	Remove(ctx context.Context, object, actor, emoji string) (string, error)
+	RemoveByActivity(ctx context.Context, activityID, actor string) error
+	DeleteByActor(ctx context.Context, actor string) error
+}
+
+// PollRepository stores polls and votes.
+type PollRepository interface {
+	// Save creates or updates a poll (options with counts for remote polls).
+	Save(ctx context.Context, p *models.Poll) error
+	Find(ctx context.Context, uri string) (*models.Poll, error)
+	Vote(ctx context.Context, uri, actor string, choices []int, now time.Time) error
+	HasVoted(ctx context.Context, uri, actor string) (bool, error)
+	// AddRemoteVotes optimistically bumps stored counts of a remote poll.
+	AddRemoteVotes(ctx context.Context, uri string, choices []int) error
+}
+
 // TimelineEntry points at a status, optionally boosted by another actor.
 type TimelineEntry struct {
 	URI       string

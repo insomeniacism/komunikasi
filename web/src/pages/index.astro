@@ -29,6 +29,22 @@ import Icon from '../components/Icon.astro';
       <label for="post-content" class="sr-only">Note content</label>
       <textarea id="post-content" class="composer-textarea" maxlength="500" placeholder="What's happening?"></textarea>
       <div id="media-previews" class="media-previews"></div>
+      <div id="poll-box" class="poll-box hidden">
+        <input class="poll-opt" type="text" maxlength="50" placeholder="Option 1" />
+        <input class="poll-opt" type="text" maxlength="50" placeholder="Option 2" />
+        <input class="poll-opt" type="text" maxlength="50" placeholder="Option 3 (optional)" />
+        <input class="poll-opt" type="text" maxlength="50" placeholder="Option 4 (optional)" />
+        <div class="poll-box-foot">
+          <select id="poll-duration" aria-label="Poll duration">
+            <option value="300">5 minutes</option>
+            <option value="3600">1 hour</option>
+            <option value="86400" selected>1 day</option>
+            <option value="259200">3 days</option>
+            <option value="604800">7 days</option>
+          </select>
+          <label class="sensitive-row"><input id="poll-multiple" type="checkbox" /> Multiple choice</label>
+        </div>
+      </div>
       <input id="media-input" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden />
       <div class="composer-footer">
         <div class="composer-controls">
@@ -39,6 +55,7 @@ import Icon from '../components/Icon.astro';
             <option value="direct">Direct (mentioned only)</option>
           </select>
           <button id="attach-btn" type="button" class="btn-outline btn-xs" title="Attach images (max 4)">+ Image</button>
+          <button id="poll-toggle" type="button" class="btn-outline btn-xs" aria-pressed="false" title="Add a poll">Poll</button>
           <button id="cw-toggle" type="button" class="btn-outline btn-xs" aria-pressed="false" title="Add content warning">CW</button>
           <label id="sensitive-row" class="sensitive-row hidden"><input id="post-sensitive" type="checkbox" /> Sensitive</label>
           <span id="char-count" class="char-count">0 / 500</span>
@@ -100,7 +117,8 @@ import Icon from '../components/Icon.astro';
       box.appendChild(item);
     });
     $('sensitive-row').classList.toggle('hidden', media.length === 0);
-    $('attach-btn').disabled = media.length + uploading >= 4;
+    $('attach-btn').disabled = !$('poll-box').classList.contains('hidden') || media.length + uploading >= 4;
+    $('poll-toggle').disabled = media.length > 0;
   }
 
   async function uploadFiles(files) {
@@ -204,6 +222,14 @@ import Icon from '../components/Icon.astro';
   });
   content.addEventListener('input', updateCount);
   $('attach-btn').addEventListener('click', () => $('media-input').click());
+  const pollOn = () => !$('poll-box').classList.contains('hidden');
+  $('poll-toggle').addEventListener('click', () => {
+    const on = !pollOn();
+    $('poll-box').classList.toggle('hidden', !on);
+    $('poll-toggle').setAttribute('aria-pressed', String(on));
+    $('poll-toggle').classList.toggle('is-on', on);
+    $('attach-btn').disabled = on || media.length + uploading >= 4;
+  });
   $('media-input').addEventListener('change', (e) => {
     uploadFiles(e.target.files);
     e.target.value = '';
@@ -227,6 +253,19 @@ import Icon from '../components/Icon.astro';
       msg.textContent = 'Please wait for uploads to finish.';
       return;
     }
+    let poll = null;
+    if (pollOn()) {
+      const options = [...document.querySelectorAll('.poll-opt')].map((i) => i.value.trim()).filter(Boolean);
+      if (options.length < 2) {
+        msg.textContent = 'A poll needs at least 2 options.';
+        return;
+      }
+      if (media.length) {
+        msg.textContent = 'A note cannot have both a poll and images.';
+        return;
+      }
+      poll = { options, expires_in: Number($('poll-duration').value), multiple: $('poll-multiple').checked };
+    }
     if (!content.value.trim() && !media.length) {
       msg.textContent = 'Write something or attach an image.';
       return;
@@ -245,11 +284,14 @@ import Icon from '../components/Icon.astro';
           content_warning: cw.value,
           media_ids: media.map((m) => m.id),
           sensitive: $('post-sensitive').checked,
+          poll,
         },
       });
       content.value = '';
       media = [];
       $('post-sensitive').checked = false;
+      document.querySelectorAll('.poll-opt').forEach((i) => (i.value = ''));
+      if (pollOn()) $('poll-toggle').click();
       renderPreviews();
       cw.value = '';
       updateCount();

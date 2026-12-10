@@ -179,6 +179,38 @@ function count(n) {
   return n > 0 ? '<span>' + n + '</span>' : '';
 }
 
+const QUICK_EMOJI = ['👍', '❤️', '😆', '😮', '😢', '🎉', '🙏'];
+
+function reactionsHTML(s) {
+  const chips = (s.reactions || [])
+    .map((r) => '<button type="button" class="reaction-chip' + (r.me ? ' is-on' : '') + '" data-act="react" data-emoji="' + esc(r.emoji) + '" aria-pressed="' + r.me + '">' +
+      '<span>' + esc(r.emoji) + '</span> ' + r.count + '</button>')
+    .join('');
+  const picker = '<div class="react-picker hidden">' + QUICK_EMOJI.map((e) => '<button type="button" data-act="react" data-emoji="' + e + '">' + e + '</button>').join('') + '</div>';
+  return '<div class="reactions">' + chips + '</div>' + picker;
+}
+
+function pollHTML(s, own) {
+  const p = s.poll;
+  if (!p) return '';
+  const total = p.multiple ? Math.max(p.voters_count, 1) : Math.max(p.options.reduce((n, o) => n + o.votes, 0), 1);
+  const ends = p.expires_at ? (p.expired ? 'Closed' : 'Ends ' + new Date(p.expires_at).toLocaleString()) : '';
+  const meta = '<div class="poll-meta muted">' + p.voters_count + ' voter' + (p.voters_count === 1 ? '' : 's') + (ends ? ' · ' + esc(ends) : '') + '</div>';
+  if (p.voted || p.expired || own) {
+    const max = Math.max(...p.options.map((o) => o.votes));
+    return '<div class="poll">' + p.options.map((o, i) => {
+      const pct = Math.round((o.votes / total) * 100);
+      return '<div class="poll-result' + (o.votes === max && max > 0 ? ' is-top' : '') + '"><span class="poll-bar" style="width:' + pct + '%"></span>' +
+        '<span class="poll-label">' + esc(o.title) + ((p.own_votes || []).includes(i) ? ' ✓' : '') + '</span><span class="poll-pct">' + pct + '%</span></div>';
+    }).join('') + meta + '</div>';
+  }
+  const type = p.multiple ? 'checkbox' : 'radio';
+  const name = 'poll-' + esc(s.id || s.uri);
+  return '<div class="poll">' + p.options.map((o, i) =>
+    '<label class="poll-option"><input type="' + type + '" name="' + name + '" value="' + i + '"> ' + esc(o.title) + '</label>').join('') +
+    '<div class="poll-foot"><button type="button" class="btn-outline btn-xs" data-act="vote">Vote</button>' + meta + '</div></div>';
+}
+
 function statusHTML(s, { large = false, viewer = null } = {}) {
   const a = s.author;
   const own = viewer && a.local && a.username === viewer.username;
@@ -198,11 +230,12 @@ function statusHTML(s, { large = false, viewer = null } = {}) {
     '<a class="post-author" href="' + profilePath(a) + '">' + esc(a.display_name || a.username) + '</a>' +
     '<span class="post-handle">@' + esc(a.acct) + '</span>' +
     '<a class="post-time" href="' + statusPath(s) + '" title="' + esc(new Date(s.created_at).toLocaleString()) + '">· ' + esc(relTime(s.created_at)) + '</a>' +
-    vis + '</div>' + reply + body + (s.content_warning ? '' : mediaHTML(s)) +
+    vis + '</div>' + reply + body + (s.content_warning ? '' : mediaHTML(s)) + pollHTML(s, own) + reactionsHTML(s) +
     '<div class="post-actions">' +
     '<button type="button" class="action-btn" data-act="reply" aria-label="Reply">' + icon('reply') + count(s.replies) + '</button>' +
     '<button type="button" class="action-btn act-boost' + (s.boosted ? ' is-on' : '') + '" data-act="boost" aria-label="Boost" aria-pressed="' + s.boosted + '"' + (canBoost ? '' : ' disabled') + '>' + icon('boost') + count(s.boosts) + '</button>' +
     '<button type="button" class="action-btn act-like' + (s.liked ? ' is-on' : '') + '" data-act="like" aria-label="Like" aria-pressed="' + s.liked + '">' + icon('like') + count(s.likes) + '</button>' +
+    '<button type="button" class="action-btn act-react" data-act="react-open" aria-label="React" title="React">☺+</button>' +
     '<button type="button" class="action-btn" data-act="copy" aria-label="Copy link">' + icon('link') + '</button>' +
     (own ? '<button type="button" class="action-btn act-delete" data-act="delete" aria-label="Delete">' + icon('trash') + '</button>' : '') +
     (!s.local && safeURL(s.url) ? '<a class="action-btn" href="' + esc(safeURL(s.url)) + '" target="_blank" rel="noopener noreferrer nofollow" title="Open original">↗</a>' : '') +
@@ -257,6 +290,38 @@ export async function renderStatuses(container, statuses, opts = {}) {
     if (act === 'reply') {
       if (opts.onReply) opts.onReply(s);
       else location.href = '/?reply=' + encodeURIComponent(s.uri) + '&to=' + encodeURIComponent(s.author.acct) + (s.visibility === 'direct' ? '&visibility=direct' : '');
+      return;
+    }
+    const refresh = async (status) => {
+      Object.assign(s, status);
+      const fresh = document.createElement('div');
+      fresh.innerHTML = statusHTML(s, { large: opts.large, viewer: await me });
+      card.replaceWith(fresh.firstChild);
+    };
+    if (act === 'react-open') {
+      card.querySelector('.react-picker')?.classList.toggle('hidden');
+      return;
+    }
+    if (act === 'react' || act === 'vote') {
+      btn.disabled = true;
+      try {
+        let res;
+        if (act === 'react') {
+          const mine = (s.reactions || []).some((r) => r.emoji === btn.dataset.emoji && r.me);
+          res = await api('/api/v1/statuses/react?uri=' + encodeURIComponent(s.uri) + '&emoji=' + encodeURIComponent(btn.dataset.emoji), { method: mine ? 'DELETE' : 'POST' });
+        } else {
+          const choices = [...card.querySelectorAll('.poll input:checked')].map((i) => Number(i.value));
+          if (!choices.length) {
+            btn.disabled = false;
+            return toast('Choose an option first');
+          }
+          res = await api('/api/v1/statuses/vote?uri=' + encodeURIComponent(s.uri), { method: 'POST', body: { choices } });
+        }
+        await refresh(res.status);
+      } catch (err) {
+        toast(err.message);
+        btn.disabled = false;
+      }
       return;
     }
     if (act === 'delete') {
