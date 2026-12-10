@@ -41,8 +41,10 @@ me.then(async (user) => {
   const handle = '@' + user.username + (info.account_domain ? '@' + info.account_domain : '');
   const av = $('rail-avatar');
   if (av) avatar(av, user.username);
-  if ($('rail-display')) $('rail-display').textContent = user.display_name || user.username;
-  if ($('rail-handle')) $('rail-handle').textContent = handle;
+  const display = $('rail-display');
+  const handleEl = $('rail-handle');
+  if (display) display.textContent = display.title = user.display_name || user.username;
+  if (handleEl) handleEl.textContent = handleEl.title = handle;
   document.querySelectorAll('[data-auth="guest"]').forEach((el) => el.classList.add('hidden'));
   document.querySelectorAll('[data-auth="user"]').forEach((el) => el.classList.remove('hidden'));
   document.querySelectorAll('[data-profile-link]').forEach((el) => (el.href = profilePath(user.username)));

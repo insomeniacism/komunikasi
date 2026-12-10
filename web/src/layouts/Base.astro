@@ -65,15 +65,17 @@ const {
           </div>
 
           <div class="account-card">
-            <div class="account-meta">
+            <a href="/login/" class="account-meta" data-profile-link>
               <div id="rail-avatar" class="avatar avatar-sm avatar-guest">?</div>
               <div class="account-names">
                 <div id="rail-display" class="account-display">Guest</div>
                 <div id="rail-handle" class="account-handle">Read-only</div>
               </div>
-            </div>
+            </a>
             <a href="/login/" class="btn-outline" data-auth="guest">Sign in</a>
-            <button id="rail-logout" type="button" class="btn-outline hidden" data-auth="user">Log out</button>
+            <button id="rail-logout" type="button" class="icon-btn hidden" data-auth="user" aria-label="Log out" title="Log out">
+              <Icon name="logout" />
+            </button>
           </div>
         </aside>
 
