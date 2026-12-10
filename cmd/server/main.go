@@ -21,6 +21,9 @@ import (
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/security"
 )
 
+// version is overridden at build time: -ldflags "-X main.version=..."
+var version = "dev"
+
 type healthAdapter struct {
 	sqlDB *sql.DB
 	cache *cache.RedisCache
@@ -67,10 +70,13 @@ func main() {
 		Health:      httpadapter.NewHealthController(&healthAdapter{sqlDB: sqlDB, cache: redisCache}),
 		Auth:        authCtrl,
 		Posts:       httpadapter.NewPostController(postUC, authUC, authCtrl),
-		ActivityPub: httpadapter.NewActivityPubController(authUC, postUC, logger, cfg.AppDomain, cfg.AppAccountDomain),
+		ActivityPub: httpadapter.NewActivityPubController(authUC, postUC, logger, cfg.AppDomain, cfg.AppAccountDomain, version),
+		Instance:    httpadapter.NewInstanceController(authUC, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Logger:      logger,
 		WebDistDir:  cfg.WebDistDir,
 	})
+
+	go purgeSessions(rootCtx, authUC, logger)
 
 	addr := cfg.AppHost + ":" + cfg.AppPort
 	srv := &http.Server{
@@ -83,7 +89,7 @@ func main() {
 	}
 
 	go func() {
-		logger.Info("server_starting", "addr", addr, "domain", cfg.AppDomain, "env", cfg.AppEnv)
+		logger.Info("server_starting", "addr", addr, "domain", cfg.AppDomain, "env", cfg.AppEnv, "version", version, "web_dist", cfg.WebDistDir)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server_failed", "error", err)
 			stop()
@@ -95,4 +101,22 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+}
+
+// purgeSessions removes expired sessions hourly so the table stays small.
+func purgeSessions(ctx context.Context, auth *users.AuthUseCases, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		if n, err := auth.PurgeExpiredSessions(ctx); err != nil && ctx.Err() == nil {
+			logger.Warn("session_purge_failed", "error", err)
+		} else if n > 0 {
+			logger.Info("sessions_purged", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/insomeniacism/komunikasi/internal/application/repositories"
 	"github.com/insomeniacism/komunikasi/internal/application/services"
@@ -18,7 +19,12 @@ import (
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{2,32}$`)
 
-const sessionTTL = 7 * 24 * time.Hour
+const (
+	sessionTTL         = 7 * 24 * time.Hour
+	maxDisplayNameRune = 64
+	maxBioRunes        = 300
+	maxPasswordBytes   = 72 // bcrypt ignores anything longer
+)
 
 type AuthUseCases struct {
 	users             repositories.UserRepository
@@ -70,8 +76,16 @@ func (uc *AuthUseCases) Register(ctx context.Context, input RegisterInput) (*Aut
 	if !usernamePattern.MatchString(username) {
 		return nil, fmt.Errorf("%w: username must be 2-32 alphanumeric or underscore characters", domerrors.ErrValidation)
 	}
-	if len(input.Password) < 8 {
-		return nil, fmt.Errorf("%w: password must be at least 8 characters", domerrors.ErrValidation)
+	if len(input.Password) < 8 || len(input.Password) > maxPasswordBytes {
+		return nil, fmt.Errorf("%w: password must be 8-%d characters", domerrors.ErrValidation, maxPasswordBytes)
+	}
+	displayName := strings.TrimSpace(input.DisplayName)
+	bio := strings.TrimSpace(input.Bio)
+	if utf8.RuneCountInString(displayName) > maxDisplayNameRune {
+		return nil, fmt.Errorf("%w: display name must be at most %d characters", domerrors.ErrValidation, maxDisplayNameRune)
+	}
+	if utf8.RuneCountInString(bio) > maxBioRunes {
+		return nil, fmt.Errorf("%w: bio must be at most %d characters", domerrors.ErrValidation, maxBioRunes)
 	}
 
 	existing, err := uc.users.FindByUsername(ctx, username)
@@ -91,7 +105,6 @@ func (uc *AuthUseCases) Register(ctx context.Context, input RegisterInput) (*Aut
 		return nil, err
 	}
 
-	displayName := strings.TrimSpace(input.DisplayName)
 	if displayName == "" {
 		displayName = username
 	}
@@ -106,7 +119,7 @@ func (uc *AuthUseCases) Register(ctx context.Context, input RegisterInput) (*Aut
 		Username:      username,
 		DisplayName:   displayName,
 		PasswordHash:  hash,
-		Bio:           strings.TrimSpace(input.Bio),
+		Bio:           bio,
 		PublicKeyPEM:  pubPEM,
 		PrivateKeyPEM: privPEM,
 		CreatedAt:     now,
@@ -189,6 +202,19 @@ func (uc *AuthUseCases) GetByUsername(ctx context.Context, username string) (*mo
 		return nil, domerrors.ErrValidation
 	}
 	return uc.users.FindByUsername(ctx, clean)
+}
+
+// RegistrationOpen reports whether new local accounts may be created.
+func (uc *AuthUseCases) RegistrationOpen() bool { return uc.allowRegistration }
+
+// CountUsers returns the number of local accounts (used by NodeInfo).
+func (uc *AuthUseCases) CountUsers(ctx context.Context) (int, error) {
+	return uc.users.Count(ctx)
+}
+
+// PurgeExpiredSessions deletes sessions past their expiry.
+func (uc *AuthUseCases) PurgeExpiredSessions(ctx context.Context) (int64, error) {
+	return uc.sessions.DeleteExpired(ctx, time.Now().UTC())
 }
 
 func (uc *AuthUseCases) createSession(ctx context.Context, userID string, now time.Time) (*models.Session, error) {

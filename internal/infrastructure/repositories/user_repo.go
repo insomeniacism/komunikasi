@@ -38,6 +38,12 @@ func (r *MariaUserRepository) FindByID(ctx context.Context, id string) (*models.
 	return scanUser(r.db.QueryRowContext(ctx, q, id))
 }
 
+func (r *MariaUserRepository) Count(ctx context.Context) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n)
+	return n, err
+}
+
 func scanUser(row *sql.Row) (*models.User, error) {
 	var u models.User
 	err := row.Scan(

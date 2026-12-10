@@ -5,120 +5,107 @@ import Base from '../layouts/Base.astro';
 <Base simple title="Sign in — komunikasi">
   <section class="auth-card">
     <div class="auth-header">
-      <svg class="brand-mark" style="width: 34px; height: 34px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M8 12h8M12 8l4 4-4 4" />
-      </svg>
-      <h1>komunikasi</h1>
-      <p>Sign in to join the timeline &amp; ActivityPub outbox</p>
+      <a href="/" class="wordmark">komunikasi</a>
+      <p class="muted">Sign in to post on this node</p>
     </div>
 
-    <div class="segmented" role="tablist">
-      <button id="tab-login" type="button" class="seg-btn is-active" role="tab">Sign in</button>
-      <button id="tab-register" type="button" class="seg-btn" role="tab">Create account</button>
+    <div id="auth-tabs" class="segmented" role="tablist">
+      <button id="tab-login" type="button" class="seg-btn is-active" role="tab" aria-selected="true" aria-controls="login-form">Sign in</button>
+      <button id="tab-register" type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="register-form">Create account</button>
     </div>
 
     <form id="login-form">
       <label class="field-label" for="login-user">Username</label>
-      <input id="login-user" class="field-input" type="text" required autocomplete="username" placeholder="e.g. r" />
+      <input id="login-user" class="field-input" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" />
 
       <label class="field-label" for="login-pass">Password</label>
-      <input id="login-pass" class="field-input" type="password" required autocomplete="current-password" placeholder="••••••••" />
+      <input id="login-pass" class="field-input" type="password" required autocomplete="current-password" />
 
-      <button class="btn-pill" style="width: 100%; margin-top: 4px;" type="submit">Sign in</button>
-      <div id="login-msg" class="form-msg"></div>
+      <button class="btn-pill btn-block" type="submit">Sign in</button>
+      <div id="login-msg" class="form-msg" role="alert"></div>
     </form>
 
     <form id="register-form" class="hidden">
-      <label class="field-label" for="reg-user">Username (2-32 chars, a-z 0-9 _)</label>
-      <input id="reg-user" class="field-input" type="text" required autocomplete="username" placeholder="e.g. r" />
+      <label class="field-label" for="reg-user">Username <span class="hint">2–32 chars: a–z, 0–9, _</span></label>
+      <input id="reg-user" class="field-input" type="text" required pattern="[A-Za-z0-9_]{2,32}" autocomplete="username" autocapitalize="none" spellcheck="false" />
 
-      <label class="field-label" for="reg-name">Display name</label>
-      <input id="reg-name" class="field-input" type="text" placeholder="Optional" />
+      <label class="field-label" for="reg-name">Display name <span class="hint">optional</span></label>
+      <input id="reg-name" class="field-input" type="text" maxlength="64" autocomplete="nickname" />
 
-      <label class="field-label" for="reg-pass">Password (min 8 chars)</label>
-      <input id="reg-pass" class="field-input" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••" />
+      <label class="field-label" for="reg-pass">Password <span class="hint">8–72 chars</span></label>
+      <input id="reg-pass" class="field-input" type="password" required minlength="8" maxlength="72" autocomplete="new-password" />
 
-      <label class="field-label" for="reg-bio">Bio</label>
-      <input id="reg-bio" class="field-input" type="text" placeholder="Optional node bio" />
+      <label class="field-label" for="reg-bio">Bio <span class="hint">optional</span></label>
+      <input id="reg-bio" class="field-input" type="text" maxlength="300" />
 
-      <button class="btn-pill" style="width: 100%; margin-top: 4px;" type="submit">Create account</button>
-      <div id="reg-msg" class="form-msg"></div>
+      <button class="btn-pill btn-block" type="submit">Create account</button>
+      <div id="reg-msg" class="form-msg" role="alert"></div>
     </form>
 
-    <div style="text-align: center; margin-top: 16px; font-size: 13px;">
-      <a href="/">&larr; Back to public timeline</a>
-    </div>
+    <p id="reg-closed" class="form-note hidden">Registration is closed on this node.</p>
+
+    <p class="auth-footer"><a href="/">&larr; Back to timeline</a></p>
   </section>
-
-  <script is:inline>
-    (function initAuth() {
-      const tabLogin = document.getElementById('tab-login');
-      const tabReg = document.getElementById('tab-register');
-      const loginForm = document.getElementById('login-form');
-      const regForm = document.getElementById('register-form');
-
-      tabLogin.addEventListener('click', () => {
-        tabLogin.classList.add('is-active');
-        tabReg.classList.remove('is-active');
-        loginForm.classList.remove('hidden');
-        regForm.classList.add('hidden');
-      });
-
-      tabReg.addEventListener('click', () => {
-        tabReg.classList.add('is-active');
-        tabLogin.classList.remove('is-active');
-        regForm.classList.remove('hidden');
-        loginForm.classList.add('hidden');
-      });
-
-      loginForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const msg = document.getElementById('login-msg');
-        msg.textContent = '';
-        try {
-          const res = await fetch('/api/v1/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({
-              username: document.getElementById('login-user').value,
-              password: document.getElementById('login-pass').value,
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Login failed');
-          window.location.href = '/';
-        } catch (err) {
-          msg.className = 'form-msg is-err';
-          msg.textContent = err.message;
-        }
-      });
-
-      regForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const msg = document.getElementById('reg-msg');
-        msg.textContent = '';
-        try {
-          const res = await fetch('/api/v1/auth/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({
-              username: document.getElementById('reg-user').value,
-              display_name: document.getElementById('reg-name').value,
-              password: document.getElementById('reg-pass').value,
-              bio: document.getElementById('reg-bio').value,
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Registration failed');
-          window.location.href = '/';
-        } catch (err) {
-          msg.className = 'form-msg is-err';
-          msg.textContent = err.message;
-        }
-      });
-    })();
-  </script>
 </Base>
+
+<script>
+  import { $, api, me, instance } from '../scripts/app.js';
+
+  const params = new URLSearchParams(location.search);
+  // Only allow same-site relative redirects.
+  const rawNext = params.get('next') || '/';
+  const next = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/';
+
+  me.then((u) => u && location.replace(next));
+
+  const tabs = { login: $('tab-login'), register: $('tab-register') };
+  const forms = { login: $('login-form'), register: $('register-form') };
+
+  function show(which) {
+    for (const k of Object.keys(tabs)) {
+      tabs[k].classList.toggle('is-active', k === which);
+      tabs[k].setAttribute('aria-selected', String(k === which));
+      forms[k].classList.toggle('hidden', k !== which);
+    }
+  }
+  tabs.login.addEventListener('click', () => show('login'));
+  tabs.register.addEventListener('click', () => show('register'));
+  if (params.get('tab') === 'register') show('register');
+
+  instance.then((info) => {
+    if (info.registrations === false) {
+      show('login');
+      $('auth-tabs').classList.add('hidden');
+      $('reg-closed').classList.remove('hidden');
+    }
+  });
+
+  function bind(form, msgId, path, body) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = $(msgId);
+      const btn = form.querySelector('button[type="submit"]');
+      msg.textContent = '';
+      btn.disabled = true;
+      try {
+        await api(path, { method: 'POST', body: body() });
+        location.replace(next);
+      } catch (err) {
+        msg.className = 'form-msg is-err';
+        msg.textContent = err.message;
+        btn.disabled = false;
+      }
+    });
+  }
+
+  bind(forms.login, 'login-msg', '/api/v1/auth/login', () => ({
+    username: $('login-user').value,
+    password: $('login-pass').value,
+  }));
+  bind(forms.register, 'reg-msg', '/api/v1/auth/register', () => ({
+    username: $('reg-user').value,
+    display_name: $('reg-name').value,
+    password: $('reg-pass').value,
+    bio: $('reg-bio').value,
+  }));
+</script>

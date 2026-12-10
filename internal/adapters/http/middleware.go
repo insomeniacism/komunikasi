@@ -62,6 +62,17 @@ func newObservabilityMiddleware(logger *slog.Logger, reg *prometheus.Registry) f
 	}
 }
 
+// securityHeaders adds conservative defaults to every response.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	writeJSONWithContentType(w, status, "application/json; charset=utf-8", payload)
 }

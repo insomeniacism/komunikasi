@@ -55,10 +55,10 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 
 	vis := strings.ToLower(strings.TrimSpace(input.Visibility))
 	if vis == "" {
-		vis = "public"
+		vis = models.VisibilityPublic
 	}
 	switch vis {
-	case "public", "unlisted", "followers":
+	case models.VisibilityPublic, models.VisibilityUnlisted, models.VisibilityFollowers:
 	default:
 		return nil, fmt.Errorf("%w: visibility must be public, unlisted, or followers", domerrors.ErrValidation)
 	}
@@ -69,6 +69,7 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 	}
 	now := time.Now().UTC()
 	canonicalURI := fmt.Sprintf("https://%s/users/%s/posts/%s", uc.domain, input.Author.Username, id)
+	htmlURL := fmt.Sprintf("https://%s/@%s/%s", uc.domain, input.Author.Username, id)
 
 	post := &models.Post{
 		ID:             id,
@@ -77,7 +78,7 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		AuthorName:     input.Author.DisplayName,
 		Content:        content,
 		URI:            canonicalURI,
-		URL:            canonicalURI,
+		URL:            htmlURL,
 		Visibility:     vis,
 		ReplyToID:      strings.TrimSpace(input.ReplyToID),
 		CreatedAt:      now,
@@ -124,18 +125,37 @@ func (uc *PostUseCases) ListPublicTimeline(ctx context.Context, limit int) ([]*m
 	return items, nil
 }
 
-func (uc *PostUseCases) ListUserPosts(ctx context.Context, userID string, limit int) ([]*models.Post, error) {
+// ListUserPosts returns a user's posts. Followers-only posts are included only
+// when the viewer is the author (follower delivery is not implemented yet).
+func (uc *PostUseCases) ListUserPosts(ctx context.Context, author *models.User, viewer *models.User, limit int) ([]*models.Post, error) {
+	if author == nil {
+		return nil, domerrors.ErrNotFound
+	}
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	return uc.posts.ListByUserID(ctx, userID, limit)
+	listedOnly := viewer == nil || viewer.ID != author.ID
+	return uc.posts.ListByUserID(ctx, author.ID, listedOnly, limit)
 }
 
-func (uc *PostUseCases) GetByID(ctx context.Context, id string) (*models.Post, error) {
+// GetByID returns a post if the viewer (nil for anonymous) is allowed to see it.
+func (uc *PostUseCases) GetByID(ctx context.Context, id string, viewer *models.User) (*models.Post, error) {
 	if strings.TrimSpace(id) == "" {
 		return nil, domerrors.ErrValidation
 	}
-	return uc.posts.FindByID(ctx, id)
+	post, err := uc.posts.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !post.IsListed() && (viewer == nil || viewer.ID != post.UserID) {
+		return nil, domerrors.ErrNotFound
+	}
+	return post, nil
+}
+
+// Count returns the number of local posts (used by NodeInfo).
+func (uc *PostUseCases) Count(ctx context.Context) (int, error) {
+	return uc.posts.Count(ctx)
 }
 
 func randomID() (string, error) {

@@ -8,7 +8,7 @@ type User struct {
 	DisplayName   string    `json:"display_name"`
 	PasswordHash  string    `json:"-"`
 	Bio           string    `json:"bio"`
-	PublicKeyPEM  string    `json:"public_key_pem,omitempty"`
+	PublicKeyPEM  string    `json:"-"`
 	PrivateKeyPEM string    `json:"-"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`

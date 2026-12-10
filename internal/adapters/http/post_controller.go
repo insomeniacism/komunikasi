@@ -20,15 +20,15 @@ func NewPostController(posts *posts.PostUseCases, users *users.AuthUseCases, aut
 	return &PostController{posts: posts, users: users, auth: auth}
 }
 
-func (c *PostController) Timeline(w http.ResponseWriter, r *http.Request) {
-	limit := 30
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			limit = parsed
-		}
+func queryLimit(r *http.Request) int {
+	if parsed, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil {
+		return parsed
 	}
+	return 30
+}
 
-	items, err := c.posts.ListPublicTimeline(r.Context(), limit)
+func (c *PostController) Timeline(w http.ResponseWriter, r *http.Request) {
+	items, err := c.posts.ListPublicTimeline(r.Context(), queryLimit(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -67,8 +67,7 @@ func (c *PostController) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *PostController) GetByID(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	post, err := c.posts.GetByID(r.Context(), id)
+	post, err := c.posts.GetByID(r.Context(), r.PathValue("id"), c.auth.optionalUser(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -77,13 +76,12 @@ func (c *PostController) GetByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *PostController) UserPosts(w http.ResponseWriter, r *http.Request) {
-	username := r.PathValue("username")
-	user, err := c.users.GetByUsername(r.Context(), username)
+	user, err := c.users.GetByUsername(r.Context(), r.PathValue("username"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	items, err := c.posts.ListUserPosts(r.Context(), user.ID, 30)
+	items, err := c.posts.ListUserPosts(r.Context(), user, c.auth.optionalUser(r), queryLimit(r))
 	if err != nil {
 		writeError(w, err)
 		return

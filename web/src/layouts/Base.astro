@@ -1,13 +1,18 @@
 ---
 import '../styles/global.css';
+import Icon from '../components/Icon.astro';
 
 interface Props {
   title?: string;
+  description?: string;
+  active?: 'home' | 'profile';
   simple?: boolean;
 }
 
 const {
   title = 'komunikasi',
+  description = 'komunikasi — a lightweight microblogging node on the fediverse (ActivityPub).',
+  active,
   simple = false,
 } = Astro.props;
 ---
@@ -17,16 +22,17 @@ const {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="dark light" />
+    <!-- No logo yet: empty icon stops the browser requesting /favicon.ico -->
+    <link rel="icon" href="data:," />
     <title>{title}</title>
     <script is:inline>
-      (function applySavedTheme() {
-        try {
-          var saved = localStorage.getItem('komunikasi_theme');
-          if (saved === 'light' || saved === 'dark') {
-            document.documentElement.setAttribute('data-theme', saved);
-          }
-        } catch (_) {}
-      })();
+      try {
+        var t = localStorage.getItem('komunikasi_theme');
+        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        document.documentElement.dataset.theme = t;
+      } catch (_) {}
     </script>
   </head>
   <body>
@@ -38,51 +44,36 @@ const {
       <div class="app-shell">
         <aside class="left-rail" aria-label="Primary navigation">
           <div>
-            <a href="/" class="brand-row">
-              <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M8 12h8M12 8l4 4-4 4" />
-              </svg>
-              <span>komunikasi</span>
-            </a>
+            <a href="/" class="wordmark">komunikasi</a>
 
             <nav class="rail-nav">
-              <a href="/" class="rail-item is-active" data-nav="home">
-                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              <a href="/" class:list={['rail-item', { 'is-active': active === 'home' }]}>
+                <Icon name="home" class="rail-icon" />
                 <span>Home</span>
               </a>
-
-              <button id="rail-my-notes" type="button" class="rail-item hidden">
-                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                <span>My Notes</span>
-              </button>
-
-              <a id="rail-ap-link" href="/api/v1/timeline" class="rail-item" target="_blank" rel="noreferrer">
-                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-                <span>ActivityPub</span>
+              <a href="/login/" data-profile-link data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'profile' }]}>
+                <Icon name="user" class="rail-icon" />
+                <span>Profile</span>
               </a>
-
-              <button id="theme-toggle-rail" type="button" class="rail-item">
-                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              <button type="button" class="rail-item" data-theme-toggle>
+                <Icon name="sun" class="rail-icon" />
                 <span id="theme-label">Light mode</span>
               </button>
             </nav>
 
-            <button id="rail-new-post" type="button" class="btn-pill rail-compose hidden">
-              New Post
-            </button>
+            <button type="button" class="btn-pill rail-compose hidden" data-auth="user" data-compose>New note</button>
           </div>
 
-          <div id="rail-account-box" class="account-card">
+          <div class="account-card">
             <div class="account-meta">
-              <div id="rail-avatar" class="avatar avatar-sm" style="background: #334155;">?</div>
+              <div id="rail-avatar" class="avatar avatar-sm avatar-guest">?</div>
               <div class="account-names">
                 <div id="rail-display" class="account-display">Guest</div>
-                <div id="rail-handle" class="account-handle">Read-only mode</div>
+                <div id="rail-handle" class="account-handle">Read-only</div>
               </div>
             </div>
-            <a id="rail-signin" href="/login" class="btn-outline">Sign in</a>
-            <button id="rail-logout" type="button" class="btn-outline hidden">Logout</button>
+            <a href="/login/" class="btn-outline" data-auth="guest">Sign in</a>
+            <button id="rail-logout" type="button" class="btn-outline hidden" data-auth="user">Log out</button>
           </div>
         </aside>
 
@@ -90,59 +81,45 @@ const {
           <slot />
         </main>
 
-        <aside class="right-rail" aria-label="Node widgets">
-          <slot name="aside">
-            <div class="search-box">
-              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input id="feed-search" class="search-input" type="search" placeholder="Search notes or @user..." aria-label="Filter timeline" />
-            </div>
-
-            <section class="widget-card">
-              <h2 class="widget-title">Node Status</h2>
-              <div class="widget-row">
-                <span>Engine</span>
-                <span style="color: var(--text); font-weight: 600;">Go + Astro</span>
-              </div>
-              <div class="widget-row">
-                <span>MariaDB 11.8</span>
-                <span id="status-mariadb" class="status-dot is-ok">checking</span>
-              </div>
-              <div class="widget-row">
-                <span>Redis 8.0</span>
-                <span id="status-redis" class="status-dot is-ok">checking</span>
-              </div>
-              <div class="widget-row">
-                <span>Federation</span>
-                <span style="color: var(--text);">ActivityPub</span>
-              </div>
-            </section>
-
-            <div class="rail-footer">
-              <a href="https://lab.insm.web.id" target="_blank" rel="noreferrer">lab.insm.web.id</a>
-              <span>&middot;</span>
-              <a href="https://github.com/insomeniacism/komunikasi" target="_blank" rel="noreferrer">GitHub</a>
-              <span>&middot;</span>
-              <a href="/healthz" target="_blank" rel="noreferrer">/healthz</a>
-            </div>
-          </slot>
+        <aside class="right-rail" aria-label="Node information">
+          <slot name="aside" />
+          <section class="widget-card">
+            <h2 class="widget-title">Node</h2>
+            <div class="widget-row"><span>MariaDB</span><span id="status-mariadb" class="status-dot">…</span></div>
+            <div class="widget-row"><span>Redis</span><span id="status-redis" class="status-dot">…</span></div>
+            <div class="widget-row"><span>Registrations</span><span id="status-reg" class="widget-value">…</span></div>
+            <div class="widget-row"><span>Federation</span><span class="widget-value">ActivityPub</span></div>
+            <div class="widget-row"><span>Version</span><span id="status-version" class="widget-value">—</span></div>
+          </section>
+          <footer class="rail-footer">
+            <a href="https://github.com/insomeniacism/komunikasi" target="_blank" rel="noopener">Source</a>
+            <span aria-hidden="true">·</span>
+            <a href="/nodeinfo/2.1" target="_blank" rel="noopener">NodeInfo</a>
+            <span aria-hidden="true">·</span>
+            <a href="/healthz" target="_blank" rel="noopener">Health</a>
+          </footer>
         </aside>
 
         <nav class="mobile-nav" aria-label="Mobile navigation">
-          <a href="/" class="mobile-nav-btn is-active">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+          <a href="/" class:list={['mobile-nav-btn', { 'is-active': active === 'home' }]}>
+            <Icon name="home" />
             <span>Home</span>
           </a>
-          <button id="mobile-compose-btn" type="button" class="mobile-nav-btn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            <span>Post</span>
+          <button type="button" class="mobile-nav-btn" data-compose>
+            <Icon name="pen" />
+            <span>Note</span>
           </button>
-          <button id="theme-toggle-mobile" type="button" class="mobile-nav-btn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+          <button type="button" class="mobile-nav-btn" data-theme-toggle>
+            <Icon name="sun" />
             <span>Theme</span>
           </button>
-          <a id="mobile-auth-link" href="/login" class="mobile-nav-btn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span id="mobile-auth-label">Sign in</span>
+          <a href="/login/" class="mobile-nav-btn" data-auth="guest">
+            <Icon name="user" />
+            <span>Sign in</span>
+          </a>
+          <a href="/login/" data-profile-link data-auth="user" class:list={['mobile-nav-btn hidden', { 'is-active': active === 'profile' }]}>
+            <Icon name="user" />
+            <span>Profile</span>
           </a>
         </nav>
       </div>
@@ -150,107 +127,6 @@ const {
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <script is:inline>
-      (function initShell() {
-        const themeLabel = document.getElementById('theme-label');
-        function syncThemeLabel() {
-          if (!themeLabel) return;
-          const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-          themeLabel.textContent = cur === 'dark' ? 'Light mode' : 'Dark mode';
-        }
-        function toggleTheme() {
-          const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-          const next = cur === 'dark' ? 'light' : 'dark';
-          document.documentElement.setAttribute('data-theme', next);
-          try { localStorage.setItem('komunikasi_theme', next); } catch (_) {}
-          syncThemeLabel();
-        }
-        syncThemeLabel();
-        document.getElementById('theme-toggle-rail')?.addEventListener('click', toggleTheme);
-        document.getElementById('theme-toggle-mobile')?.addEventListener('click', toggleTheme);
-
-        window.__komunikasiColor = function (str) {
-          const palette = ['#0284c7', '#7c3aed', '#059669', '#d97706', '#e11d48', '#2563eb', '#0d9488'];
-          let hash = 0;
-          for (let i = 0; i < (str || '').length; i++) {
-            hash = str.charCodeAt(i) + ((hash << 5) - hash);
-          }
-          return palette[Math.abs(hash) % palette.length];
-        };
-
-        window.__komunikasiToast = function (msg) {
-          const toast = document.getElementById('toast');
-          if (!toast) return;
-          toast.textContent = msg;
-          toast.classList.remove('hidden');
-          clearTimeout(window.__toastTimer);
-          window.__toastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
-        };
-
-        async function hydrateAuth() {
-          try {
-            const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (!data.user) return;
-
-            window.__komunikasiUser = data.user;
-            const av = document.getElementById('rail-avatar');
-            const disp = document.getElementById('rail-display');
-            const handle = document.getElementById('rail-handle');
-            const signIn = document.getElementById('rail-signin');
-            const logOut = document.getElementById('rail-logout');
-            const newPost = document.getElementById('rail-new-post');
-            const myNotes = document.getElementById('rail-my-notes');
-            const apLink = document.getElementById('rail-ap-link');
-            const mobAuthLabel = document.getElementById('mobile-auth-label');
-            const mobAuthLink = document.getElementById('mobile-auth-link');
-
-            if (av) {
-              av.textContent = (data.user.username || '?')[0].toUpperCase();
-              av.style.background = window.__komunikasiColor(data.user.username);
-            }
-            if (disp) disp.textContent = data.user.display_name || data.user.username;
-            if (handle) handle.textContent = '@' + data.user.username;
-            if (signIn) signIn.classList.add('hidden');
-            if (logOut) logOut.classList.remove('hidden');
-            if (newPost) newPost.classList.remove('hidden');
-            if (myNotes) myNotes.classList.remove('hidden');
-            if (apLink) apLink.href = '/users/' + encodeURIComponent(data.user.username) + '/outbox';
-            if (mobAuthLabel) mobAuthLabel.textContent = '@' + data.user.username;
-            if (mobAuthLink) mobAuthLink.href = '#';
-
-            window.dispatchEvent(new CustomEvent('komunikasi:auth', { detail: data.user }));
-          } catch (_) {}
-        }
-
-        async function hydrateHealth() {
-          const dbEl = document.getElementById('status-mariadb');
-          const rdEl = document.getElementById('status-redis');
-          if (!dbEl || !rdEl) return;
-          try {
-            const res = await fetch('/healthz', { cache: 'no-store' });
-            const data = await res.json();
-            dbEl.textContent = data.mariadb || (res.ok ? 'up' : 'down');
-            dbEl.className = 'status-dot ' + (data.mariadb === 'up' ? 'is-ok' : 'is-bad');
-            rdEl.textContent = data.redis || (res.ok ? 'up' : 'down');
-            rdEl.className = 'status-dot ' + (data.redis === 'up' ? 'is-ok' : 'is-bad');
-          } catch (_) {
-            dbEl.textContent = 'offline';
-            dbEl.className = 'status-dot is-bad';
-            rdEl.textContent = 'offline';
-            rdEl.className = 'status-dot is-bad';
-          }
-        }
-
-        document.getElementById('rail-logout')?.addEventListener('click', async () => {
-          await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
-          window.location.href = '/';
-        });
-
-        hydrateAuth();
-        hydrateHealth();
-      })();
-    </script>
+    {!simple && <script>import '../scripts/shell.js';</script>}
   </body>
 </html>

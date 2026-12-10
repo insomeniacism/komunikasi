@@ -27,31 +27,52 @@ internal/entities        (Domain models & sentinel errors — zero external impo
 | Infrastructure | `src/lib/infrastructure/{drizzle,cache,repositories}` | `internal/infrastructure/{db,cache,repositories,security,config}` |
 | Frontend | Next.js App Router | Static **Astro** (`web/`) |
 
+## Web routes
+
+| Path | Page |
+| :--- | :--- |
+| `/` | Home timeline (public / my notes) + composer |
+| `/login/` | Sign in / create account (`?next=` supported) |
+| `/@{username}` | Profile |
+| `/@{username}/{id}`, `/notes/{id}` | Single note |
+
+The Astro build is fully static (`web/dist`, ~100 KB, ~10 KB JS). The Go server serves it and maps the dynamic routes above to `profile/index.html` / `note/index.html`. Hashed assets under `/_astro/` are sent with `Cache-Control: immutable`.
+
 ## API & ActivityPub Endpoints
 
 - `GET /healthz` — MariaDB & Redis readiness check
 - `GET /metrics` — Prometheus metrics (`komunikasi_http_requests_total`, Go & process collectors)
+- `GET /api/v1/instance` — domain, version, registration status
 - `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`
 - `GET /api/v1/timeline`, `POST /api/v1/posts`, `GET /api/v1/posts/{id}`, `GET /api/v1/users/{username}/posts`
-- `GET /.well-known/webfinger`, `GET /users/{username}`, `GET /users/{username}/outbox`, `POST /users/{username}/inbox`, `GET /users/{username}/posts/{postId}`
+- `GET /.well-known/webfinger`, `GET /.well-known/nodeinfo`, `GET /nodeinfo/2.1`
+- `GET /users/{username}` (Person; browsers are redirected to `/@username`), `GET /users/{username}/outbox` (`Create` activities), `GET /users/{username}/followers`, `GET /users/{username}/following`, `POST /users/{username}/inbox`, `GET /users/{username}/posts/{postId}`, `GET /notes/{id}` (with `Accept: application/activity+json`)
+
+Visibility: `public` (timeline + profile), `unlisted` (profile/permalink only), `followers` (only visible to the author until follower delivery is implemented).
 
 ## Local Development
 
 ```bash
 cp .env.example .env
+set -a; source .env; set +a
 go test ./...
-go run ./cmd/server
-
-# Astro frontend dev (in another terminal)
-pnpm --dir web install
-pnpm --dir web dev
+pnpm --dir web install && pnpm --dir web build   # build the UI once
+go run ./cmd/server                             # http://127.0.0.1:8083
 ```
 
-## Build & Deploy to Altare Linux (`amd64`)
+## Build & Deploy (Linux `amd64`)
 
 ```bash
-make build-web
-make build-linux
+make package   # builds web + binary → bin/komunikasi-<version>-linux-amd64.tar.gz
 ```
 
-Deployment templates for `supervisord` + Nginx Virtual Host are included in `deploy/`.
+Server layout expected by the templates in `deploy/`:
+
+```text
+/opt/komunikasi/komunikasi-server        # bin/komunikasi-linux-amd64
+/opt/komunikasi/web/dist/                # web/dist
+/etc/komunikasi/.env                     # from .env.example (WEB_DIST_DIR=/opt/komunikasi/web/dist, APP_ENV=production)
+/usr/local/bin/run-komunikasi.sh         # deploy/run-komunikasi.sh
+/etc/supervisor/conf.d/komunikasi.conf   # deploy/supervisord-komunikasi.conf
+/etc/nginx/sites-available/komunikasi    # deploy/nginx-komunikasi.conf
+```

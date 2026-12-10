@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
 	"github.com/insomeniacism/komunikasi/internal/entities/models"
@@ -43,6 +44,8 @@ func (r *fakeUserRepo) FindByID(_ context.Context, id string) (*models.User, err
 	return u, nil
 }
 
+func (r *fakeUserRepo) Count(_ context.Context) (int, error) { return len(r.byID), nil }
+
 type fakeSessionRepo struct {
 	byToken map[string]*models.Session
 }
@@ -67,6 +70,17 @@ func (r *fakeSessionRepo) FindByToken(_ context.Context, token string) (*models.
 func (r *fakeSessionRepo) DeleteByToken(_ context.Context, token string) error {
 	delete(r.byToken, token)
 	return nil
+}
+
+func (r *fakeSessionRepo) DeleteExpired(_ context.Context, now time.Time) (int64, error) {
+	var n int64
+	for k, s := range r.byToken {
+		if now.After(s.ExpiresAt) {
+			delete(r.byToken, k)
+			n++
+		}
+	}
+	return n, nil
 }
 
 type fakeHasher struct{}

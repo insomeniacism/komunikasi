@@ -92,3 +92,12 @@ func (c *AuthController) currentUser(r *http.Request) (*models.User, error) {
 	}
 	return c.auth.Authenticate(r.Context(), cookie.Value)
 }
+
+// optionalUser returns the signed-in user, or nil for anonymous requests.
+func (c *AuthController) optionalUser(r *http.Request) *models.User {
+	user, err := c.currentUser(r)
+	if err != nil {
+		return nil
+	}
+	return user
+}

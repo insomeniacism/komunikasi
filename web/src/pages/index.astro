@@ -1,331 +1,182 @@
 ---
 import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
 ---
 
-<Base title="Home — komunikasi">
+<Base title="Home — komunikasi" active="home">
   <header class="feed-header">
     <div class="feed-header-top">
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <div class="mobile-brand">
-          <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M8 12h8M12 8l4 4-4 4" />
-          </svg>
-        </div>
-        <h1 class="feed-title">Home</h1>
-      </div>
-      <button id="refresh-btn" class="icon-btn" type="button" title="Refresh timeline" aria-label="Refresh timeline">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      <h1 class="feed-title">Home</h1>
+      <button id="refresh-btn" class="icon-btn" type="button" title="Refresh" aria-label="Refresh timeline">
+        <Icon name="refresh" />
       </button>
     </div>
-
     <div class="feed-tabs" role="tablist">
       <button id="tab-public" type="button" class="feed-tab is-active" role="tab" aria-selected="true">Public</button>
-      <button id="tab-mine" type="button" class="feed-tab" role="tab" aria-selected="false">My Notes</button>
+      <button id="tab-mine" type="button" class="feed-tab" role="tab" aria-selected="false">My notes</button>
     </div>
   </header>
 
   <section id="composer-box" class="composer hidden" aria-label="Compose note">
-    <div id="composer-avatar" class="avatar">U</div>
+    <div id="composer-avatar" class="avatar">?</div>
     <form id="compose-form" class="composer-body">
       <div id="reply-banner" class="reply-banner hidden">
-        <span id="reply-label">Replying to @user</span>
-        <button id="reply-cancel" type="button" class="btn-outline" style="padding: 2px 8px; font-size: 11px;">Cancel</button>
+        <span id="reply-label">Replying</span>
+        <button id="reply-cancel" type="button" class="btn-outline btn-xs">Cancel</button>
       </div>
-
-      <textarea
-        id="post-content"
-        class="composer-textarea"
-        maxlength="500"
-        required
-        placeholder="What's happening on the Wired?"
-      ></textarea>
-
+      <label for="post-content" class="sr-only">Note content</label>
+      <textarea id="post-content" class="composer-textarea" maxlength="500" required placeholder="What's happening?"></textarea>
       <div class="composer-footer">
         <div class="composer-controls">
-          <select id="post-visibility" class="select-pill" aria-label="Post visibility">
+          <select id="post-visibility" class="select-pill" aria-label="Visibility">
             <option value="public">Public</option>
             <option value="unlisted">Unlisted</option>
-            <option value="followers">Followers</option>
+            <option value="followers">Followers only</option>
           </select>
           <span id="char-count" class="char-count">0 / 500</span>
         </div>
         <button id="publish-btn" class="btn-pill" type="submit">Post</button>
       </div>
-      <div id="compose-msg" class="form-msg"></div>
+      <div id="compose-msg" class="form-msg" role="alert"></div>
     </form>
   </section>
 
-  <section id="guest-banner" class="guest-banner">
-    <p>Viewing the public timeline. Sign in to publish notes and interact.</p>
-    <a href="/login" class="btn-pill" style="padding: 7px 14px; font-size: 13px;">Sign in</a>
+  <section id="guest-banner" class="guest-banner hidden">
+    <p>You're viewing the public timeline. Sign in to post and reply.</p>
+    <a href="/login/" class="btn-pill btn-sm">Sign in</a>
   </section>
 
-  <section id="timeline-list" aria-label="Timeline feed">
-    <div class="empty-state">Loading timeline...</div>
+  <section id="timeline-list" aria-label="Timeline" aria-live="polite">
+    <div class="empty-state">Loading…</div>
   </section>
 
-  <script is:inline>
-    (function initFeed() {
-      const composerBox = document.getElementById('composer-box');
-      const guestBanner = document.getElementById('guest-banner');
-      const composerAvatar = document.getElementById('composer-avatar');
-      const composeForm = document.getElementById('compose-form');
-      const postContent = document.getElementById('post-content');
-      const charCount = document.getElementById('char-count');
-      const composeMsg = document.getElementById('compose-msg');
-      const publishBtn = document.getElementById('publish-btn');
-      const timelineList = document.getElementById('timeline-list');
-      const tabPublic = document.getElementById('tab-public');
-      const tabMine = document.getElementById('tab-mine');
-      const replyBanner = document.getElementById('reply-banner');
-      const replyLabel = document.getElementById('reply-label');
-      const replyCancel = document.getElementById('reply-cancel');
-      const searchInput = document.getElementById('feed-search');
-
-      let activeTab = 'public';
-      let replyToId = '';
-      let cachedPosts = [];
-
-      function activateUser(user) {
-        if (!user) return;
-        composerBox.classList.remove('hidden');
-        guestBanner.classList.add('hidden');
-        composerAvatar.textContent = (user.username || '?')[0].toUpperCase();
-        composerAvatar.style.background = window.__komunikasiColor(user.username);
-      }
-
-      if (window.__komunikasiUser) activateUser(window.__komunikasiUser);
-      window.addEventListener('komunikasi:auth', (e) => activateUser(e.detail));
-
-      function focusComposer() {
-        if (!window.__komunikasiUser) {
-          window.location.href = '/login';
-          return;
-        }
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        setTimeout(() => postContent.focus(), 180);
-      }
-
-      document.getElementById('rail-new-post')?.addEventListener('click', focusComposer);
-      document.getElementById('mobile-compose-btn')?.addEventListener('click', focusComposer);
-
-      function clearReply() {
-        replyToId = '';
-        replyBanner.classList.add('hidden');
-      }
-      replyCancel.addEventListener('click', clearReply);
-
-      postContent.addEventListener('input', () => {
-        const len = postContent.value.length;
-        charCount.textContent = len + ' / 500';
-        charCount.className = 'char-count' + (len >= 500 ? ' is-over' : len >= 440 ? ' is-warn' : '');
-      });
-
-      function formatRelative(iso) {
-        const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-        if (diffSec < 60) return diffSec < 10 ? 'now' : diffSec + 's';
-        const min = Math.floor(diffSec / 60);
-        if (min < 60) return min + 'm';
-        const hr = Math.floor(min / 60);
-        if (hr < 24) return hr + 'h';
-        const day = Math.floor(hr / 24);
-        if (day < 7) return day + 'd';
-        return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-      }
-
-      function renderPosts(items) {
-        const query = (searchInput?.value || '').trim().toLowerCase();
-        const filtered = query
-          ? (items || []).filter((p) =>
-              (p.content || '').toLowerCase().includes(query) ||
-              (p.author_username || '').toLowerCase().includes(query) ||
-              (p.author_name || '').toLowerCase().includes(query)
-            )
-          : (items || []);
-
-        timelineList.textContent = '';
-        if (filtered.length === 0) {
-          const empty = document.createElement('div');
-          empty.className = 'empty-state';
-          empty.textContent = query ? 'No notes match "' + query + '".' : 'No notes yet. Be the first to post!';
-          timelineList.appendChild(empty);
-          return;
-        }
-
-        for (const post of filtered) {
-          const card = document.createElement('article');
-          card.className = 'post-card';
-
-          const avatar = document.createElement('div');
-          avatar.className = 'avatar';
-          avatar.textContent = (post.author_username || '?')[0].toUpperCase();
-          avatar.style.background = window.__komunikasiColor(post.author_username);
-
-          const main = document.createElement('div');
-          main.className = 'post-main';
-
-          const head = document.createElement('div');
-          head.className = 'post-head';
-
-          const name = document.createElement('span');
-          name.className = 'post-author';
-          name.textContent = post.author_name || post.author_username;
-
-          const handle = document.createElement('span');
-          handle.className = 'post-handle';
-          handle.textContent = '@' + post.author_username;
-
-          const dot = document.createElement('span');
-          dot.className = 'post-time';
-          dot.textContent = '· ' + formatRelative(post.created_at);
-          dot.title = new Date(post.created_at).toLocaleString();
-
-          head.append(name, handle, dot);
-
-          if (post.visibility && post.visibility !== 'public') {
-            const vis = document.createElement('span');
-            vis.className = 'vis-pill';
-            vis.textContent = post.visibility;
-            head.appendChild(vis);
-          }
-
-          main.appendChild(head);
-
-          if (post.reply_to_id) {
-            const rep = document.createElement('div');
-            rep.className = 'reply-tag';
-            rep.textContent = 'Replying to note ' + post.reply_to_id.slice(0, 8) + '...';
-            main.appendChild(rep);
-          }
-
-          const body = document.createElement('p');
-          body.className = 'post-text';
-          body.textContent = post.content;
-          main.appendChild(body);
-
-          const actions = document.createElement('div');
-          actions.className = 'post-actions';
-
-          const replyBtn = document.createElement('button');
-          replyBtn.type = 'button';
-          replyBtn.className = 'action-btn';
-          replyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Reply</span>';
-          replyBtn.addEventListener('click', () => {
-            if (!window.__komunikasiUser) {
-              window.location.href = '/login';
-              return;
-            }
-            replyToId = post.id;
-            replyLabel.textContent = 'Replying to @' + post.author_username;
-            replyBanner.classList.remove('hidden');
-            focusComposer();
-          });
-
-          const copyBtn = document.createElement('button');
-          copyBtn.type = 'button';
-          copyBtn.className = 'action-btn';
-          copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>Copy link</span>';
-          copyBtn.addEventListener('click', async () => {
-            const url = window.location.origin + '/users/' + encodeURIComponent(post.author_username) + '/posts/' + encodeURIComponent(post.id);
-            try {
-              await navigator.clipboard.writeText(url);
-              window.__komunikasiToast('Note link copied');
-            } catch (_) {
-              window.__komunikasiToast(url);
-            }
-          });
-
-          const apLink = document.createElement('a');
-          apLink.className = 'action-btn';
-          apLink.href = '/users/' + encodeURIComponent(post.author_username) + '/posts/' + encodeURIComponent(post.id);
-          apLink.target = '_blank';
-          apLink.rel = 'noreferrer';
-          apLink.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg><span>AP</span>';
-
-          actions.append(replyBtn, copyBtn, apLink);
-          main.appendChild(actions);
-          card.append(avatar, main);
-          timelineList.appendChild(card);
-        }
-      }
-
-      async function loadFeed() {
-        let endpoint = '/api/v1/timeline';
-        if (activeTab === 'mine') {
-          if (!window.__komunikasiUser) {
-            timelineList.textContent = '';
-            const empty = document.createElement('div');
-            empty.className = 'empty-state';
-            empty.textContent = 'Sign in to view your own notes.';
-            timelineList.appendChild(empty);
-            return;
-          }
-          endpoint = '/api/v1/users/' + encodeURIComponent(window.__komunikasiUser.username) + '/posts';
-        }
-
-        try {
-          const res = await fetch(endpoint, { credentials: 'same-origin' });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to load feed');
-          cachedPosts = data.items || [];
-          renderPosts(cachedPosts);
-        } catch (err) {
-          timelineList.textContent = '';
-          const empty = document.createElement('div');
-          empty.className = 'empty-state';
-          empty.textContent = 'Error: ' + err.message;
-          timelineList.appendChild(empty);
-        }
-      }
-
-      function switchTab(next) {
-        activeTab = next;
-        tabPublic.classList.toggle('is-active', next === 'public');
-        tabMine.classList.toggle('is-active', next === 'mine');
-        tabPublic.setAttribute('aria-selected', String(next === 'public'));
-        tabMine.setAttribute('aria-selected', String(next === 'mine'));
-        loadFeed();
-      }
-
-      tabPublic.addEventListener('click', () => switchTab('public'));
-      tabMine.addEventListener('click', () => switchTab('mine'));
-      document.getElementById('rail-my-notes')?.addEventListener('click', () => switchTab('mine'));
-      document.getElementById('refresh-btn')?.addEventListener('click', loadFeed);
-      searchInput?.addEventListener('input', () => renderPosts(cachedPosts));
-
-      composeForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        composeMsg.textContent = '';
-        publishBtn.disabled = true;
-        try {
-          const res = await fetch('/api/v1/posts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({
-              content: postContent.value,
-              visibility: document.getElementById('post-visibility').value,
-              reply_to_id: replyToId,
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to publish');
-          postContent.value = '';
-          charCount.textContent = '0 / 500';
-          charCount.className = 'char-count';
-          clearReply();
-          window.__komunikasiToast('Note published');
-          await loadFeed();
-        } catch (err) {
-          composeMsg.className = 'form-msg is-err';
-          composeMsg.textContent = err.message;
-        } finally {
-          publishBtn.disabled = false;
-        }
-      });
-
-      loadFeed();
-    })();
-  </script>
+  <div slot="aside" class="search-box">
+    <Icon name="search" class="search-icon" />
+    <input id="feed-search" class="search-input" type="search" placeholder="Filter notes or @user" aria-label="Filter timeline" />
+  </div>
 </Base>
+
+<script>
+  import { $, api, me, avatar, renderPosts, emptyState, toast } from '../scripts/app.js';
+
+  const box = $('composer-box');
+  const form = $('compose-form');
+  const content = $('post-content');
+  const charCount = $('char-count');
+  const msg = $('compose-msg');
+  const publish = $('publish-btn');
+  const list = $('timeline-list');
+  const search = $('feed-search');
+  const tabs = { public: $('tab-public'), mine: $('tab-mine') };
+  const params = new URLSearchParams(location.search);
+
+  let activeTab = 'public';
+  let replyToId = '';
+  let posts = [];
+  let user = null;
+
+  function setReply(id, username) {
+    replyToId = id;
+    $('reply-label').textContent = 'Replying to @' + username;
+    $('reply-banner').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(() => content.focus(), 150);
+  }
+
+  function clearReply() {
+    replyToId = '';
+    $('reply-banner').classList.add('hidden');
+  }
+
+  function updateCount() {
+    const len = content.value.length;
+    charCount.textContent = len + ' / 500';
+    charCount.className = 'char-count' + (len >= 500 ? ' is-over' : len >= 440 ? ' is-warn' : '');
+  }
+
+  function render() {
+    const q = (search?.value || '').trim().toLowerCase().replace(/^@/, '');
+    const shown = q
+      ? posts.filter((p) =>
+          [p.content, p.author_username, p.author_name].some((v) => (v || '').toLowerCase().includes(q)),
+        )
+      : posts;
+    renderPosts(list, shown, {
+      empty: q ? 'No notes match "' + q + '".' : activeTab === 'mine' ? "You haven't posted yet." : 'No notes yet. Be the first!',
+      onReply: (p) => setReply(p.id, p.author_username),
+    });
+  }
+
+  async function load() {
+    if (activeTab === 'mine') user = await me;
+    if (activeTab === 'mine' && !user) {
+      emptyState(list, 'Sign in to see your notes.');
+      return;
+    }
+    const url =
+      activeTab === 'mine' ? '/api/v1/users/' + encodeURIComponent(user.username) + '/posts' : '/api/v1/timeline';
+    try {
+      posts = (await api(url)).items || [];
+      render();
+    } catch (err) {
+      emptyState(list, 'Could not load notes: ' + err.message);
+    }
+  }
+
+  function switchTab(next) {
+    activeTab = next;
+    for (const [name, el] of Object.entries(tabs)) {
+      el.classList.toggle('is-active', name === next);
+      el.setAttribute('aria-selected', String(name === next));
+    }
+    load();
+  }
+
+  tabs.public.addEventListener('click', () => switchTab('public'));
+  tabs.mine.addEventListener('click', () => switchTab('mine'));
+  $('refresh-btn').addEventListener('click', load);
+  $('reply-cancel').addEventListener('click', clearReply);
+  search?.addEventListener('input', render);
+  content.addEventListener('input', updateCount);
+  content.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') form.requestSubmit();
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    msg.textContent = '';
+    publish.disabled = true;
+    try {
+      await api('/api/v1/posts', {
+        method: 'POST',
+        body: { content: content.value, visibility: $('post-visibility').value, reply_to_id: replyToId },
+      });
+      content.value = '';
+      updateCount();
+      clearReply();
+      toast('Note published');
+      await load();
+    } catch (err) {
+      msg.className = 'form-msg is-err';
+      msg.textContent = err.message;
+    } finally {
+      publish.disabled = false;
+    }
+  });
+
+  me.then((u) => {
+    user = u;
+    if (!u) {
+      $('guest-banner').classList.remove('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    avatar($('composer-avatar'), u.username);
+    const reply = params.get('reply');
+    if (reply) setReply(reply, params.get('to') || 'note');
+    else if (params.has('compose')) content.focus();
+    if (reply || params.has('compose')) history.replaceState(null, '', '/');
+  });
+
+  load();
+</script>

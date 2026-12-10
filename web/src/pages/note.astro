@@ -1,0 +1,39 @@
+---
+// Served by the Go server for /@{username}/{id} and /notes/{id}.
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<Base title="Note — komunikasi">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <a href="/" id="note-back" class="icon-btn" aria-label="Back"><Icon name="back" /></a>
+      <h1 class="feed-title grow">Note</h1>
+    </div>
+  </header>
+
+  <section id="note-view" aria-live="polite">
+    <div class="empty-state">Loading…</div>
+  </section>
+</Base>
+
+<script>
+  import { $, api, renderPosts, emptyState } from '../scripts/app.js';
+
+  const view = $('note-view');
+  const id = decodeURIComponent(location.pathname.replace(/\/$/, '').split('/').pop() || '');
+
+  if (history.length > 1 && document.referrer.startsWith(location.origin)) {
+    $('note-back').addEventListener('click', (e) => {
+      e.preventDefault();
+      history.back();
+    });
+  }
+
+  api('/api/v1/posts/' + encodeURIComponent(id))
+    .then(({ post }) => {
+      document.title = (post.author_name || post.author_username) + ': "' + post.content.slice(0, 60) + '" — komunikasi';
+      renderPosts(view, [post], { large: true });
+    })
+    .catch((err) => emptyState(view, err.status === 404 ? 'This note does not exist or is not visible.' : err.message));
+</script>

@@ -30,12 +30,12 @@ func (r *MariaPostRepository) Create(ctx context.Context, p *models.Post) error 
 	return err
 }
 
+const postSelect = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id, p.created_at, p.updated_at
+	FROM posts p
+	JOIN users u ON u.id = p.user_id `
+
 func (r *MariaPostRepository) FindByID(ctx context.Context, id string) (*models.Post, error) {
-	const q = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id, p.created_at, p.updated_at
-		FROM posts p
-		JOIN users u ON u.id = p.user_id
-		WHERE p.id = ? LIMIT 1`
-	p, err := scanPostRow(r.db.QueryRowContext(ctx, q, id))
+	p, err := scanPost(r.db.QueryRowContext(ctx, postSelect+`WHERE p.id = ? LIMIT 1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domerrors.ErrNotFound
 	}
@@ -43,23 +43,20 @@ func (r *MariaPostRepository) FindByID(ctx context.Context, id string) (*models.
 }
 
 func (r *MariaPostRepository) ListPublic(ctx context.Context, limit int) ([]*models.Post, error) {
-	const q = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id, p.created_at, p.updated_at
-		FROM posts p
-		JOIN users u ON u.id = p.user_id
-		WHERE p.visibility = 'public'
-		ORDER BY p.created_at DESC
-		LIMIT ?`
-	return r.queryPostList(ctx, q, limit)
+	return r.queryPostList(ctx, postSelect+`WHERE p.visibility = 'public' ORDER BY p.created_at DESC LIMIT ?`, limit)
 }
 
-func (r *MariaPostRepository) ListByUserID(ctx context.Context, userID string, limit int) ([]*models.Post, error) {
-	const q = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id, p.created_at, p.updated_at
-		FROM posts p
-		JOIN users u ON u.id = p.user_id
-		WHERE p.user_id = ?
-		ORDER BY p.created_at DESC
-		LIMIT ?`
-	return r.queryPostList(ctx, q, userID, limit)
+func (r *MariaPostRepository) ListByUserID(ctx context.Context, userID string, listedOnly bool, limit int) ([]*models.Post, error) {
+	if listedOnly {
+		return r.queryPostList(ctx, postSelect+`WHERE p.user_id = ? AND p.visibility IN ('public', 'unlisted') ORDER BY p.created_at DESC LIMIT ?`, userID, limit)
+	}
+	return r.queryPostList(ctx, postSelect+`WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT ?`, userID, limit)
+}
+
+func (r *MariaPostRepository) Count(ctx context.Context) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts`).Scan(&n)
+	return n, err
 }
 
 func (r *MariaPostRepository) queryPostList(ctx context.Context, query string, args ...any) ([]*models.Post, error) {
@@ -71,7 +68,7 @@ func (r *MariaPostRepository) queryPostList(ctx context.Context, query string, a
 
 	items := make([]*models.Post, 0)
 	for rows.Next() {
-		p, err := scanPostRows(rows)
+		p, err := scanPost(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -80,24 +77,14 @@ func (r *MariaPostRepository) queryPostList(ctx context.Context, query string, a
 	return items, rows.Err()
 }
 
-func scanPostRow(row *sql.Row) (*models.Post, error) {
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanPost(row rowScanner) (*models.Post, error) {
 	var p models.Post
 	var replyTo sql.NullString
 	err := row.Scan(
-		&p.ID, &p.UserID, &p.AuthorUsername, &p.AuthorName, &p.Content,
-		&p.URI, &p.URL, &p.Visibility, &replyTo, &p.CreatedAt, &p.UpdatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	p.ReplyToID = replyTo.String
-	return &p, nil
-}
-
-func scanPostRows(rows *sql.Rows) (*models.Post, error) {
-	var p models.Post
-	var replyTo sql.NullString
-	err := rows.Scan(
 		&p.ID, &p.UserID, &p.AuthorUsername, &p.AuthorName, &p.Content,
 		&p.URI, &p.URL, &p.Visibility, &replyTo, &p.CreatedAt, &p.UpdatedAt,
 	)

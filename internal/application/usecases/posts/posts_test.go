@@ -37,10 +37,12 @@ func (r *fakePostRepo) ListPublic(_ context.Context, limit int) ([]*models.Post,
 	return r.items, nil
 }
 
-func (r *fakePostRepo) ListByUserID(_ context.Context, userID string, limit int) ([]*models.Post, error) {
+func (r *fakePostRepo) Count(_ context.Context) (int, error) { return len(r.items), nil }
+
+func (r *fakePostRepo) ListByUserID(_ context.Context, userID string, listedOnly bool, limit int) ([]*models.Post, error) {
 	var out []*models.Post
 	for _, p := range r.items {
-		if p.UserID == userID {
+		if p.UserID == userID && (!listedOnly || p.IsListed()) {
 			out = append(out, p)
 		}
 	}
@@ -136,5 +138,38 @@ func TestListPublicTimelineReadsFromCacheOnHit(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != "cached-1" {
 		t.Fatalf("expected cached post, got %+v", got)
+	}
+}
+
+func TestFollowersOnlyPostsHiddenFromOthers(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakePostRepo{}
+	uc := NewPostUseCases(repo, nil, "komunikasi.insm.web.id")
+	author := &models.User{ID: "u1", Username: "r"}
+	other := &models.User{ID: "u2", Username: "s"}
+
+	pub, err := uc.Create(ctx, CreatePostInput{Author: author, Content: "public"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv, err := uc.Create(ctx, CreatePostInput{Author: author, Content: "secret", Visibility: "followers"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := uc.ListUserPosts(ctx, author, nil, 30); len(got) != 1 || got[0].ID != pub.ID {
+		t.Fatalf("anonymous viewer should only see listed posts, got %d", len(got))
+	}
+	if got, _ := uc.ListUserPosts(ctx, author, other, 30); len(got) != 1 {
+		t.Fatalf("other viewer should only see listed posts, got %d", len(got))
+	}
+	if got, _ := uc.ListUserPosts(ctx, author, author, 30); len(got) != 2 {
+		t.Fatalf("author should see all own posts, got %d", len(got))
+	}
+	if _, err := uc.GetByID(ctx, priv.ID, other); !errors.Is(err, domerrors.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for followers-only post, got %v", err)
+	}
+	if _, err := uc.GetByID(ctx, priv.ID, author); err != nil {
+		t.Fatalf("author should read own post: %v", err)
 	}
 }

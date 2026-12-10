@@ -26,7 +26,7 @@ func Load() Config {
 		AppPort:           envOr("APP_PORT", "8083"),
 		AppDomain:         domain,
 		AppAccountDomain:  envOr("APP_ACCOUNT_DOMAIN", domain),
-		AllowRegistration: strings.EqualFold(envOr("ALLOW_REGISTRATION", "true"), "true"),
+		AllowRegistration: envBool("ALLOW_REGISTRATION", true),
 		WebDistDir:        envOr("WEB_DIST_DIR", "./web/dist"),
 		MariaDBDSN:        os.Getenv("MARIADB_DSN"),
 		RedisAddr:         envOr("REDIS_ADDR", "127.0.0.1:6379"),
@@ -37,6 +37,16 @@ func Load() Config {
 func envOr(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
+	}
+	return fallback
+}
+
+func envBool(key string, fallback bool) bool {
+	switch strings.ToLower(envOr(key, "")) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
 	}
 	return fallback
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
 	"github.com/insomeniacism/komunikasi/internal/entities/models"
@@ -40,4 +41,12 @@ func (r *MariaSessionRepository) DeleteByToken(ctx context.Context, token string
 	const q = `DELETE FROM sessions WHERE token = ?`
 	_, err := r.db.ExecContext(ctx, q, token)
 	return err
+}
+
+func (r *MariaSessionRepository) DeleteExpired(ctx context.Context, now time.Time) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, now)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
