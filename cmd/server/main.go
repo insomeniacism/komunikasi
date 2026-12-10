@@ -13,6 +13,7 @@ import (
 
 	httpadapter "github.com/insomeniacism/komunikasi/internal/adapters/http"
 	mediauc "github.com/insomeniacism/komunikasi/internal/application/usecases/media"
+	"github.com/insomeniacism/komunikasi/internal/application/usecases/oauth"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/posts"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/social"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/users"
@@ -130,6 +131,12 @@ func main() {
 
 	isProd := cfg.AppEnv == "production"
 	authCtrl := httpadapter.NewAuthController(authUC, isProd)
+	oauthUC := oauth.New(repositories.NewMariaOAuthRepository(sqlDB), userRepo)
+	authCtrl.SetOAuth(oauthUC)
+	mediaCtrl := httpadapter.NewMediaController(mediaUC, socialSvc, authCtrl, cfg.MediaDir, cfg.MediaMaxBytes)
+	oauthCtrl := httpadapter.NewOAuthController(oauthUC, authCtrl, cfg.AppDomain)
+	mastoCtrl := httpadapter.NewMastodonController(socialSvc, postUC, mediaUC, mediaCtrl, authUC, authCtrl,
+		repositories.NewMariaClientIDRepository(sqlDB), cfg.AppDomain, cfg.AppAccountDomain, version)
 	router := httpadapter.NewRouter(httpadapter.RouterDeps{
 		Health:      httpadapter.NewHealthController(&healthAdapter{sqlDB: sqlDB, cache: redisCache}),
 		Auth:        authCtrl,
@@ -137,7 +144,9 @@ func main() {
 		ActivityPub: httpadapter.NewActivityPubController(authUC, postUC, socialSvc, logger, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Instance:    httpadapter.NewInstanceController(authUC, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Social:      httpadapter.NewSocialController(socialSvc, authCtrl),
-		Media:       httpadapter.NewMediaController(mediaUC, socialSvc, authCtrl, cfg.MediaDir, cfg.MediaMaxBytes),
+		Media:       mediaCtrl,
+		Mastodon:    mastoCtrl,
+		OAuth:       oauthCtrl,
 		Admin:       httpadapter.NewAdminController(socialSvc, postUC, authCtrl),
 		Logger:      logger,
 		WebDistDir:  cfg.WebDistDir,

@@ -2,8 +2,11 @@ package httpadapter
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 
+	"github.com/insomeniacism/komunikasi/internal/application/usecases/oauth"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/users"
 	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
 	"github.com/insomeniacism/komunikasi/internal/entities/models"
@@ -11,7 +14,28 @@ import (
 
 type AuthController struct {
 	auth   *users.AuthUseCases
+	tokens *oauth.UseCases
 	isProd bool
+}
+
+// SetOAuth enables "Authorization: Bearer" tokens issued to client apps.
+func (c *AuthController) SetOAuth(t *oauth.UseCases) { c.tokens = t }
+
+func bearerToken(r *http.Request) (string, bool) {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
+		return strings.TrimSpace(h[7:]), true
+	}
+	return "", false
+}
+
+// oauthSession resolves the bearer token of r (nil, nil when there is none).
+func (c *AuthController) oauthSession(r *http.Request) (*oauth.Session, error) {
+	tok, ok := bearerToken(r)
+	if !ok || c.tokens == nil {
+		return nil, nil
+	}
+	return c.tokens.Authenticate(r.Context(), tok)
 }
 
 func NewAuthController(auth *users.AuthUseCases, isProd bool) *AuthController {
@@ -86,6 +110,20 @@ func (c *AuthController) Me(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *AuthController) currentUser(r *http.Request) (*models.User, error) {
+	if _, ok := bearerToken(r); ok && c.tokens != nil {
+		sess, err := c.oauthSession(r)
+		if err != nil {
+			return nil, err
+		}
+		if sess.User == nil {
+			return nil, fmt.Errorf("%w: this token is not authorized for a user", domerrors.ErrUnauthorized)
+		}
+		write := r.Method != http.MethodGet && r.Method != http.MethodHead
+		if !oauth.Allows(sess.Scopes, write) {
+			return nil, fmt.Errorf("%w: this action is outside the token's scopes", domerrors.ErrForbidden)
+		}
+		return sess.User, nil
+	}
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
 		return nil, domerrors.ErrUnauthorized

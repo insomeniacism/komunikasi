@@ -170,6 +170,35 @@ type AdminRepository interface {
 	CountAdmins(ctx context.Context) (int, error)
 }
 
+// OAuthRepository stores client apps, authorization codes and access tokens.
+type OAuthRepository interface {
+	CreateApp(ctx context.Context, a *models.OAuthApp) error
+	FindApp(ctx context.Context, clientID string) (*models.OAuthApp, error)
+	CreateCode(ctx context.Context, c *models.OAuthCode) error
+	// TakeCode returns and deletes a code (single use).
+	TakeCode(ctx context.Context, codeHash string) (*models.OAuthCode, error)
+	CreateToken(ctx context.Context, t *models.OAuthToken) error
+	FindToken(ctx context.Context, tokenHash string) (*models.OAuthToken, error)
+	DeleteToken(ctx context.Context, tokenHash, clientID string) error
+	DeleteTokensForUser(ctx context.Context, userID string) error
+}
+
+// IDItem asks for the client id of key (a URI, or a reblog key) created at At.
+type IDItem struct {
+	Key     string
+	URI     string
+	Booster string
+	At      time.Time
+}
+
+// ClientIDRepository assigns stable, time-ordered numeric ids to URIs for the client API.
+type ClientIDRepository interface {
+	IDs(ctx context.Context, items []IDItem) (map[string]string, error)
+	Resolve(ctx context.Context, id string) (*models.ClientID, error)
+	// ResolveKey finds the id already assigned to key.
+	ResolveKey(ctx context.Context, key string) (string, error)
+}
+
 // ReactionRepository stores emoji reactions (actors and objects are URIs).
 type ReactionRepository interface {
 	Add(ctx context.Context, object, actor, emoji, activityID string) error

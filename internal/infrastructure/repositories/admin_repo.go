@@ -180,7 +180,10 @@ func (r *MariaAdminRepository) SetSuspended(ctx context.Context, userID string, 
 		return err
 	}
 	if at != nil {
-		_, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID)
+		if _, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+			return err
+		}
+		_, err := r.db.ExecContext(ctx, `DELETE FROM oauth_tokens WHERE user_id = ?`, userID)
 		return err
 	}
 	return nil

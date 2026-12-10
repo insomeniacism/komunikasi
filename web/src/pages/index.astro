@@ -82,7 +82,7 @@ import Icon from '../components/Icon.astro';
 </Base>
 
 <script>
-  import { $, api, me, avatar, renderStatuses, emptyState, toast, pager, searchTarget } from '../scripts/app.js';
+  import { $, api, me, avatar, renderStatuses, emptyState, toast, pager, searchTarget, CLIENT } from '../scripts/app.js';
 
   const box = $('composer-box');
   const form = $('compose-form');
@@ -128,7 +128,7 @@ import Icon from '../components/Icon.astro';
       const fd = new FormData();
       fd.append('file', file);
       try {
-        const res = await fetch('/api/v1/media', { method: 'POST', body: fd, credentials: 'same-origin' });
+        const res = await fetch('/api/v1/media', { method: 'POST', body: fd, credentials: 'same-origin', headers: CLIENT });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Upload failed');
         const input = document.createElement('input');

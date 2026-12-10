@@ -2,11 +2,14 @@
 
 export const $ = (id) => document.getElementById(id);
 
+// Marks requests from this web app; other clients get the Mastodon API on shared paths.
+export const CLIENT = { 'X-Komunikasi-Client': 'web' };
+
 export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, {
     method,
     credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: body ? { 'Content-Type': 'application/json', ...CLIENT } : CLIENT,
     body: body ? JSON.stringify(body) : undefined,
   });
   let data = {};

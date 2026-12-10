@@ -91,6 +91,18 @@ func (uc *UseCases) Describe(ctx context.Context, user *models.User, id, descrip
 	return uc.repo.UpdateDescription(ctx, user.ID, id, desc)
 }
 
+// Get returns one of the user's uploads that is not attached to a note yet.
+func (uc *UseCases) Get(ctx context.Context, user *models.User, id string) (*models.Attachment, error) {
+	list, err := uc.repo.FindUnattached(ctx, user.ID, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, domerrors.ErrNotFound
+	}
+	return list[0], nil
+}
+
 // Claim returns the user's unattached uploads in the requested order.
 func (uc *UseCases) Claim(ctx context.Context, userID string, ids []string) ([]models.Attachment, error) {
 	if len(ids) > MaxAttachments {

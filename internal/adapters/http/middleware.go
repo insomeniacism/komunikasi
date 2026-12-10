@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
@@ -60,6 +61,29 @@ func newObservabilityMiddleware(logger *slog.Logger, reg *prometheus.Registry) f
 			)
 		})
 	}
+}
+
+// cors lets browser-based Mastodon clients (Elk, Phanpy, …) call the API from other
+// origins. Credentials are never allowed, so cookies are not sent cross-origin: only
+// bearer tokens work there.
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/api/") || p == "/oauth/token" || p == "/oauth/revoke" ||
+			strings.HasPrefix(p, "/.well-known/") || strings.HasPrefix(p, "/nodeinfo/") {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", "*")
+			h.Set("Access-Control-Expose-Headers", "Link")
+			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
+				h.Set("Access-Control-Max-Age", "86400")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // securityHeaders adds conservative defaults to every response.

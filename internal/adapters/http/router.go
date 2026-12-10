@@ -19,6 +19,8 @@ type RouterDeps struct {
 	Social      *SocialController
 	Media       *MediaController
 	Admin       *AdminController
+	Mastodon    *MastodonController
+	OAuth       *OAuthController
 	Logger      *slog.Logger
 	WebDistDir  string
 }
@@ -35,78 +37,95 @@ func NewRouter(deps RouterDeps) http.Handler {
 	mux.HandleFunc("GET /healthz", deps.Health.Healthz)
 	mux.Handle("GET /metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 
+	// Mastodon client API: patterns shared with the web app are served by Either.
+	mastoRoutes := map[string]http.HandlerFunc{}
+	if deps.Mastodon != nil {
+		mastoRoutes = deps.Mastodon.Routes(deps.OAuth)
+	}
+	handle := func(pattern string, h http.HandlerFunc) {
+		if mh, ok := mastoRoutes[pattern]; ok {
+			h = Either(h, mh)
+			delete(mastoRoutes, pattern)
+		}
+		mux.HandleFunc(pattern, h)
+	}
+
 	// REST API v1
-	mux.HandleFunc("POST /api/v1/auth/register", deps.Auth.Register)
-	mux.HandleFunc("POST /api/v1/auth/login", deps.Auth.Login)
-	mux.HandleFunc("POST /api/v1/auth/logout", deps.Auth.Logout)
-	mux.HandleFunc("GET /api/v1/auth/me", deps.Auth.Me)
+	handle("POST /api/v1/auth/register", deps.Auth.Register)
+	handle("POST /api/v1/auth/login", deps.Auth.Login)
+	handle("POST /api/v1/auth/logout", deps.Auth.Logout)
+	handle("GET /api/v1/auth/me", deps.Auth.Me)
 	if deps.Instance != nil {
-		mux.HandleFunc("GET /api/v1/instance", deps.Instance.Info)
+		handle("GET /api/v1/instance", deps.Instance.Info)
 	}
 
 	if mc := deps.Media; mc != nil {
-		mux.HandleFunc("POST /api/v1/media", mc.Upload)
-		mux.HandleFunc("PUT /api/v1/media/{id}", mc.Describe)
-		mux.HandleFunc("POST /api/v1/auth/me/avatar", mc.Avatar)
-		mux.HandleFunc("GET /media/{file}", mc.Serve)
+		handle("POST /api/v1/media", mc.Upload)
+		handle("PUT /api/v1/media/{id}", mc.Describe)
+		handle("POST /api/v1/auth/me/avatar", mc.Avatar)
+		handle("GET /media/{file}", mc.Serve)
 	}
 	if sc := deps.Social; sc != nil {
-		mux.HandleFunc("PATCH /api/v1/auth/me", sc.UpdateProfile)
-		mux.HandleFunc("GET /api/v1/timelines/home", sc.HomeTimeline)
-		mux.HandleFunc("GET /api/v1/timelines/public", sc.PublicTimeline)
-		mux.HandleFunc("GET /api/v1/accounts/lookup", sc.Account)
-		mux.HandleFunc("GET /api/v1/accounts/followers", sc.Followers)
-		mux.HandleFunc("GET /api/v1/accounts/following", sc.Following)
-		mux.HandleFunc("POST /api/v1/follows", sc.Follow)
-		mux.HandleFunc("DELETE /api/v1/follows", sc.Follow)
-		mux.HandleFunc("GET /api/v1/statuses", sc.Status)
-		mux.HandleFunc("POST /api/v1/statuses/like", sc.Like)
-		mux.HandleFunc("DELETE /api/v1/statuses/like", sc.Like)
+		handle("PATCH /api/v1/auth/me", sc.UpdateProfile)
+		handle("GET /api/v1/timelines/home", sc.HomeTimeline)
+		handle("GET /api/v1/timelines/public", sc.PublicTimeline)
+		handle("GET /api/v1/accounts/lookup", sc.Account)
+		handle("GET /api/v1/accounts/followers", sc.Followers)
+		handle("GET /api/v1/accounts/following", sc.Following)
+		handle("POST /api/v1/follows", sc.Follow)
+		handle("DELETE /api/v1/follows", sc.Follow)
+		handle("GET /api/v1/statuses", sc.Status)
+		handle("POST /api/v1/statuses/like", sc.Like)
+		handle("DELETE /api/v1/statuses/like", sc.Like)
 		if ac := deps.Admin; ac != nil {
-			mux.HandleFunc("GET /api/v1/admin/reports", ac.Reports)
-			mux.HandleFunc("POST /api/v1/admin/reports/{id}/resolve", ac.ResolveReport)
-			mux.HandleFunc("GET /api/v1/admin/users", ac.Users)
-			mux.HandleFunc("POST /api/v1/admin/users/{username}/suspend", ac.Suspend)
-			mux.HandleFunc("DELETE /api/v1/admin/users/{username}/suspend", ac.Suspend)
-			mux.HandleFunc("PUT /api/v1/admin/users/{username}/role", ac.SetRole)
-			mux.HandleFunc("DELETE /api/v1/admin/statuses", ac.DeleteStatus)
-			mux.HandleFunc("GET /api/v1/admin/domain_blocks", ac.DomainBlocks)
-			mux.HandleFunc("POST /api/v1/admin/domain_blocks", ac.BlockDomain)
-			mux.HandleFunc("DELETE /api/v1/admin/domain_blocks", ac.UnblockDomain)
-			mux.HandleFunc("GET /api/v1/admin/relays", ac.Relays)
-			mux.HandleFunc("POST /api/v1/admin/relays", ac.AddRelay)
-			mux.HandleFunc("DELETE /api/v1/admin/relays", ac.RemoveRelay)
+			handle("GET /api/v1/admin/reports", ac.Reports)
+			handle("POST /api/v1/admin/reports/{id}/resolve", ac.ResolveReport)
+			handle("GET /api/v1/admin/users", ac.Users)
+			handle("POST /api/v1/admin/users/{username}/suspend", ac.Suspend)
+			handle("DELETE /api/v1/admin/users/{username}/suspend", ac.Suspend)
+			handle("PUT /api/v1/admin/users/{username}/role", ac.SetRole)
+			handle("DELETE /api/v1/admin/statuses", ac.DeleteStatus)
+			handle("GET /api/v1/admin/domain_blocks", ac.DomainBlocks)
+			handle("POST /api/v1/admin/domain_blocks", ac.BlockDomain)
+			handle("DELETE /api/v1/admin/domain_blocks", ac.UnblockDomain)
+			handle("GET /api/v1/admin/relays", ac.Relays)
+			handle("POST /api/v1/admin/relays", ac.AddRelay)
+			handle("DELETE /api/v1/admin/relays", ac.RemoveRelay)
 		}
-		mux.HandleFunc("POST /api/v1/statuses/react", sc.React)
-		mux.HandleFunc("DELETE /api/v1/statuses/react", sc.React)
-		mux.HandleFunc("POST /api/v1/statuses/vote", sc.Vote)
-		mux.HandleFunc("POST /api/v1/statuses/boost", sc.Boost)
-		mux.HandleFunc("DELETE /api/v1/statuses/boost", sc.Boost)
-		mux.HandleFunc("GET /api/v1/notifications", sc.Notifications)
-		mux.HandleFunc("GET /api/v1/notifications/unread", sc.UnreadNotifications)
-		mux.HandleFunc("POST /api/v1/notifications/read", sc.MarkNotificationsRead)
-		mux.HandleFunc("GET /api/v1/timelines/tag", sc.TagTimeline)
-		mux.HandleFunc("GET /api/v1/timelines/direct", sc.DirectTimeline)
-		mux.HandleFunc("GET /api/v1/tags/trending", sc.TrendingTags)
-		mux.HandleFunc("GET /api/v1/search", sc.Search)
-		mux.HandleFunc("GET /api/v1/blocks", sc.Blocks)
-		mux.HandleFunc("POST /api/v1/blocks", sc.Block)
-		mux.HandleFunc("DELETE /api/v1/blocks", sc.Block)
-		mux.HandleFunc("GET /api/v1/mutes", sc.Mutes)
-		mux.HandleFunc("POST /api/v1/mutes", sc.Mute)
-		mux.HandleFunc("DELETE /api/v1/mutes", sc.Mute)
-		mux.HandleFunc("GET /api/v1/follow_requests", sc.FollowRequests)
-		mux.HandleFunc("POST /api/v1/follow_requests/authorize", sc.AuthorizeFollow)
-		mux.HandleFunc("POST /api/v1/follow_requests/reject", sc.RejectFollow)
-		mux.HandleFunc("POST /api/v1/reports", sc.Report)
-		mux.HandleFunc("GET /tags/{tag}", sc.TagRedirect)
+		handle("POST /api/v1/statuses/react", sc.React)
+		handle("DELETE /api/v1/statuses/react", sc.React)
+		handle("POST /api/v1/statuses/vote", sc.Vote)
+		handle("POST /api/v1/statuses/boost", sc.Boost)
+		handle("DELETE /api/v1/statuses/boost", sc.Boost)
+		handle("GET /api/v1/notifications", sc.Notifications)
+		handle("GET /api/v1/notifications/unread", sc.UnreadNotifications)
+		handle("POST /api/v1/notifications/read", sc.MarkNotificationsRead)
+		handle("GET /api/v1/timelines/tag", sc.TagTimeline)
+		handle("GET /api/v1/timelines/direct", sc.DirectTimeline)
+		handle("GET /api/v1/tags/trending", sc.TrendingTags)
+		handle("GET /api/v1/search", sc.Search)
+		handle("GET /api/v1/blocks", sc.Blocks)
+		handle("POST /api/v1/blocks", sc.Block)
+		handle("DELETE /api/v1/blocks", sc.Block)
+		handle("GET /api/v1/mutes", sc.Mutes)
+		handle("POST /api/v1/mutes", sc.Mute)
+		handle("DELETE /api/v1/mutes", sc.Mute)
+		handle("GET /api/v1/follow_requests", sc.FollowRequests)
+		handle("POST /api/v1/follow_requests/authorize", sc.AuthorizeFollow)
+		handle("POST /api/v1/follow_requests/reject", sc.RejectFollow)
+		handle("POST /api/v1/reports", sc.Report)
+		handle("GET /tags/{tag}", sc.TagRedirect)
 	}
 
-	mux.HandleFunc("GET /api/v1/timeline", deps.Posts.Timeline)
-	mux.HandleFunc("POST /api/v1/posts", deps.Posts.Create)
-	mux.HandleFunc("GET /api/v1/posts/{id}", deps.Posts.GetByID)
-	mux.HandleFunc("DELETE /api/v1/posts/{id}", deps.Posts.Delete)
-	mux.HandleFunc("GET /api/v1/users/{username}/posts", deps.Posts.UserPosts)
+	handle("GET /api/v1/timeline", deps.Posts.Timeline)
+	handle("POST /api/v1/posts", deps.Posts.Create)
+	handle("GET /api/v1/posts/{id}", deps.Posts.GetByID)
+	handle("DELETE /api/v1/posts/{id}", deps.Posts.Delete)
+	handle("GET /api/v1/users/{username}/posts", deps.Posts.UserPosts)
+
+	for pattern, h := range mastoRoutes {
+		mux.HandleFunc(pattern, h)
+	}
 
 	// ActivityPub, WebFinger & NodeInfo
 	mux.HandleFunc("GET /.well-known/webfinger", deps.ActivityPub.WebFinger)
@@ -144,5 +163,5 @@ func NewRouter(deps RouterDeps) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return newObservabilityMiddleware(logger, reg)(securityHeaders(mux))
+	return newObservabilityMiddleware(logger, reg)(securityHeaders(cors(mux)))
 }

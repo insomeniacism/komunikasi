@@ -53,7 +53,7 @@ import Base from '../layouts/Base.astro';
 </Base>
 
 <script>
-  import { $, api, me, goLogin, toast, esc, profilePath, avatar } from '../scripts/app.js';
+  import { $, api, me, goLogin, toast, esc, profilePath, avatar, CLIENT } from '../scripts/app.js';
 
   async function loadList(kind) {
     const el = $(kind === 'blocks' ? 'block-list' : 'mute-list');
@@ -97,7 +97,7 @@ import Base from '../layouts/Base.astro';
       fd.append('file', file);
       $('avatar-btn').disabled = true;
       try {
-        const res = await fetch('/api/v1/auth/me/avatar', { method: 'POST', body: fd, credentials: 'same-origin' });
+        const res = await fetch('/api/v1/auth/me/avatar', { method: 'POST', body: fd, credentials: 'same-origin', headers: CLIENT });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Upload failed');
         avatar($('set-avatar'), u.username, data.user.avatar);
