@@ -3,65 +3,253 @@ import '../styles/global.css';
 
 interface Props {
   title?: string;
+  simple?: boolean;
 }
 
-const { title = 'komunikasi // wired microblog & activitypub' } = Astro.props;
+const {
+  title = 'komunikasi',
+  simple = false,
+} = Astro.props;
 ---
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
-  </head>
-  <body>
-    <div class="container">
-      <header class="topbar">
-        <div class="brand-wrap">
-          <a href="/" class="brand">komunikasi</a>
-          <span id="auth-badge" class="badge">[GUEST]</span>
-        </div>
-        <nav class="nav">
-          <a href="/">timeline</a>
-          <a href="/login" id="nav-login">sign in / register</a>
-          <button id="nav-logout" class="btn-ghost hidden" type="button">logout</button>
-        </nav>
-      </header>
-
-      <main>
-        <slot />
-      </main>
-
-      <footer class="footer">
-        komunikasi // Go + Astro + Clean Architecture &middot; ActivityPub Core
-      </footer>
-    </div>
-
     <script is:inline>
-      (async function hydrateNav() {
-        const badge = document.getElementById('auth-badge');
-        const loginLink = document.getElementById('nav-login');
-        const logoutBtn = document.getElementById('nav-logout');
+      (function applySavedTheme() {
         try {
-          const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.user) {
-              badge.textContent = '@' + data.user.username;
-              badge.classList.add('badge-online');
-              loginLink.classList.add('hidden');
-              logoutBtn.classList.remove('hidden');
-              window.__komunikasiUser = data.user;
-              window.dispatchEvent(new CustomEvent('komunikasi:auth', { detail: data.user }));
-            }
+          var saved = localStorage.getItem('komunikasi_theme');
+          if (saved === 'light' || saved === 'dark') {
+            document.documentElement.setAttribute('data-theme', saved);
           }
         } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body>
+    {simple ? (
+      <main class="auth-wrap">
+        <slot />
+      </main>
+    ) : (
+      <div class="app-shell">
+        <aside class="left-rail" aria-label="Primary navigation">
+          <div>
+            <a href="/" class="brand-row">
+              <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8 12h8M12 8l4 4-4 4" />
+              </svg>
+              <span>komunikasi</span>
+            </a>
 
-        logoutBtn?.addEventListener('click', async () => {
+            <nav class="rail-nav">
+              <a href="/" class="rail-item is-active" data-nav="home">
+                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+                <span>Home</span>
+              </a>
+
+              <button id="rail-my-notes" type="button" class="rail-item hidden">
+                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>My Notes</span>
+              </button>
+
+              <a id="rail-ap-link" href="/api/v1/timeline" class="rail-item" target="_blank" rel="noreferrer">
+                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <span>ActivityPub</span>
+              </a>
+
+              <button id="theme-toggle-rail" type="button" class="rail-item">
+                <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                <span id="theme-label">Light mode</span>
+              </button>
+            </nav>
+
+            <button id="rail-new-post" type="button" class="btn-pill rail-compose hidden">
+              New Post
+            </button>
+          </div>
+
+          <div id="rail-account-box" class="account-card">
+            <div class="account-meta">
+              <div id="rail-avatar" class="avatar avatar-sm" style="background: #334155;">?</div>
+              <div class="account-names">
+                <div id="rail-display" class="account-display">Guest</div>
+                <div id="rail-handle" class="account-handle">Read-only mode</div>
+              </div>
+            </div>
+            <a id="rail-signin" href="/login" class="btn-outline">Sign in</a>
+            <button id="rail-logout" type="button" class="btn-outline hidden">Logout</button>
+          </div>
+        </aside>
+
+        <main class="feed-col">
+          <slot />
+        </main>
+
+        <aside class="right-rail" aria-label="Node widgets">
+          <slot name="aside">
+            <div class="search-box">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="feed-search" class="search-input" type="search" placeholder="Search notes or @user..." aria-label="Filter timeline" />
+            </div>
+
+            <section class="widget-card">
+              <h2 class="widget-title">Node Status</h2>
+              <div class="widget-row">
+                <span>Engine</span>
+                <span style="color: var(--text); font-weight: 600;">Go + Astro</span>
+              </div>
+              <div class="widget-row">
+                <span>MariaDB 11.8</span>
+                <span id="status-mariadb" class="status-dot is-ok">checking</span>
+              </div>
+              <div class="widget-row">
+                <span>Redis 8.0</span>
+                <span id="status-redis" class="status-dot is-ok">checking</span>
+              </div>
+              <div class="widget-row">
+                <span>Federation</span>
+                <span style="color: var(--text);">ActivityPub</span>
+              </div>
+            </section>
+
+            <div class="rail-footer">
+              <a href="https://lab.insm.web.id" target="_blank" rel="noreferrer">lab.insm.web.id</a>
+              <span>&middot;</span>
+              <a href="https://github.com/insomeniacism/komunikasi" target="_blank" rel="noreferrer">GitHub</a>
+              <span>&middot;</span>
+              <a href="/healthz" target="_blank" rel="noreferrer">/healthz</a>
+            </div>
+          </slot>
+        </aside>
+
+        <nav class="mobile-nav" aria-label="Mobile navigation">
+          <a href="/" class="mobile-nav-btn is-active">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+            <span>Home</span>
+          </a>
+          <button id="mobile-compose-btn" type="button" class="mobile-nav-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            <span>Post</span>
+          </button>
+          <button id="theme-toggle-mobile" type="button" class="mobile-nav-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            <span>Theme</span>
+          </button>
+          <a id="mobile-auth-link" href="/login" class="mobile-nav-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span id="mobile-auth-label">Sign in</span>
+          </a>
+        </nav>
+      </div>
+    )}
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script is:inline>
+      (function initShell() {
+        const themeLabel = document.getElementById('theme-label');
+        function syncThemeLabel() {
+          if (!themeLabel) return;
+          const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+          themeLabel.textContent = cur === 'dark' ? 'Light mode' : 'Dark mode';
+        }
+        function toggleTheme() {
+          const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+          const next = cur === 'dark' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', next);
+          try { localStorage.setItem('komunikasi_theme', next); } catch (_) {}
+          syncThemeLabel();
+        }
+        syncThemeLabel();
+        document.getElementById('theme-toggle-rail')?.addEventListener('click', toggleTheme);
+        document.getElementById('theme-toggle-mobile')?.addEventListener('click', toggleTheme);
+
+        window.__komunikasiColor = function (str) {
+          const palette = ['#0284c7', '#7c3aed', '#059669', '#d97706', '#e11d48', '#2563eb', '#0d9488'];
+          let hash = 0;
+          for (let i = 0; i < (str || '').length; i++) {
+            hash = str.charCodeAt(i) + ((hash << 5) - hash);
+          }
+          return palette[Math.abs(hash) % palette.length];
+        };
+
+        window.__komunikasiToast = function (msg) {
+          const toast = document.getElementById('toast');
+          if (!toast) return;
+          toast.textContent = msg;
+          toast.classList.remove('hidden');
+          clearTimeout(window.__toastTimer);
+          window.__toastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
+        };
+
+        async function hydrateAuth() {
+          try {
+            const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!data.user) return;
+
+            window.__komunikasiUser = data.user;
+            const av = document.getElementById('rail-avatar');
+            const disp = document.getElementById('rail-display');
+            const handle = document.getElementById('rail-handle');
+            const signIn = document.getElementById('rail-signin');
+            const logOut = document.getElementById('rail-logout');
+            const newPost = document.getElementById('rail-new-post');
+            const myNotes = document.getElementById('rail-my-notes');
+            const apLink = document.getElementById('rail-ap-link');
+            const mobAuthLabel = document.getElementById('mobile-auth-label');
+            const mobAuthLink = document.getElementById('mobile-auth-link');
+
+            if (av) {
+              av.textContent = (data.user.username || '?')[0].toUpperCase();
+              av.style.background = window.__komunikasiColor(data.user.username);
+            }
+            if (disp) disp.textContent = data.user.display_name || data.user.username;
+            if (handle) handle.textContent = '@' + data.user.username;
+            if (signIn) signIn.classList.add('hidden');
+            if (logOut) logOut.classList.remove('hidden');
+            if (newPost) newPost.classList.remove('hidden');
+            if (myNotes) myNotes.classList.remove('hidden');
+            if (apLink) apLink.href = '/users/' + encodeURIComponent(data.user.username) + '/outbox';
+            if (mobAuthLabel) mobAuthLabel.textContent = '@' + data.user.username;
+            if (mobAuthLink) mobAuthLink.href = '#';
+
+            window.dispatchEvent(new CustomEvent('komunikasi:auth', { detail: data.user }));
+          } catch (_) {}
+        }
+
+        async function hydrateHealth() {
+          const dbEl = document.getElementById('status-mariadb');
+          const rdEl = document.getElementById('status-redis');
+          if (!dbEl || !rdEl) return;
+          try {
+            const res = await fetch('/healthz', { cache: 'no-store' });
+            const data = await res.json();
+            dbEl.textContent = data.mariadb || (res.ok ? 'up' : 'down');
+            dbEl.className = 'status-dot ' + (data.mariadb === 'up' ? 'is-ok' : 'is-bad');
+            rdEl.textContent = data.redis || (res.ok ? 'up' : 'down');
+            rdEl.className = 'status-dot ' + (data.redis === 'up' ? 'is-ok' : 'is-bad');
+          } catch (_) {
+            dbEl.textContent = 'offline';
+            dbEl.className = 'status-dot is-bad';
+            rdEl.textContent = 'offline';
+            rdEl.className = 'status-dot is-bad';
+          }
+        }
+
+        document.getElementById('rail-logout')?.addEventListener('click', async () => {
           await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
           window.location.href = '/';
         });
+
+        hydrateAuth();
+        hydrateHealth();
       })();
     </script>
   </body>
