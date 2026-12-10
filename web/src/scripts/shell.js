@@ -1,5 +1,5 @@
 // App shell behaviour shared by every page (theme, account box, node status).
-import { $, api, me, instance, avatar, profilePath, goLogin } from './app.js';
+import { $, api, me, instance, avatar, profilePath, goLogin, esc } from './app.js';
 
 const THEME_KEY = 'komunikasi_theme';
 const root = document.documentElement;
@@ -76,6 +76,20 @@ $('rail-logout')?.addEventListener('click', async () => {
   } catch (_) {}
   location.href = '/';
 });
+
+// Trending hashtags widget (wide layouts only).
+const trend = $('trending');
+if (trend && getComputedStyle(trend.closest('aside') || trend).display !== 'none') {
+  api('/api/v1/tags/trending')
+    .then(({ items }) => {
+      if (!items.length) return;
+      $('trending-list').innerHTML = items
+        .map((t) => '<a class="widget-row trend-row" href="/tags/?tag=' + encodeURIComponent(t.tag) + '"><span>#' + esc(t.tag) + '</span><span class="widget-value">' + t.count + '</span></a>')
+        .join('');
+      trend.classList.remove('hidden');
+    })
+    .catch(() => {});
+}
 
 // Node status widget (only present on wide layouts).
 const dbEl = $('status-mariadb');

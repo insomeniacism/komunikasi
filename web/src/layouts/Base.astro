@@ -5,7 +5,7 @@ import Icon from '../components/Icon.astro';
 interface Props {
   title?: string;
   description?: string;
-  active?: 'home' | 'search' | 'profile' | 'notifications' | 'settings';
+  active?: 'home' | 'search' | 'profile' | 'notifications' | 'settings' | 'messages';
   simple?: boolean;
 }
 
@@ -60,6 +60,10 @@ const {
                 <span>Notifications</span>
                 <span class="nav-badge hidden" data-unread></span>
               </a>
+              <a href="/messages/" data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'messages' }]}>
+                <Icon name="mail" class="rail-icon" />
+                <span>Messages</span>
+              </a>
               <a href="/login/" data-profile-link data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'profile' }]}>
                 <Icon name="user" class="rail-icon" />
                 <span>Profile</span>
@@ -98,6 +102,10 @@ const {
 
         <aside class="right-rail" aria-label="Node information">
           <slot name="aside" />
+          <section id="trending" class="widget-card hidden">
+            <h2 class="widget-title">Trending</h2>
+            <div id="trending-list"></div>
+          </section>
           <section class="widget-card">
             <h2 class="widget-title">Node</h2>
             <div class="widget-row"><span>MariaDB</span><span id="status-mariadb" class="status-dot">…</span></div>

@@ -73,9 +73,9 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		vis = models.VisibilityPublic
 	}
 	switch vis {
-	case models.VisibilityPublic, models.VisibilityUnlisted, models.VisibilityFollowers:
+	case models.VisibilityPublic, models.VisibilityUnlisted, models.VisibilityFollowers, models.VisibilityDirect:
 	default:
-		return nil, fmt.Errorf("%w: visibility must be public, unlisted, or followers", domerrors.ErrValidation)
+		return nil, fmt.Errorf("%w: visibility must be public, unlisted, followers, or direct", domerrors.ErrValidation)
 	}
 
 	cw := strings.TrimSpace(input.ContentWarning)
@@ -126,6 +126,9 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 
 	if uc.publisher != nil {
 		post.Mentions = uc.publisher.ResolveMentions(ctx, input.Author, content)
+	}
+	if vis == models.VisibilityDirect && len(post.Mentions) == 0 {
+		return nil, fmt.Errorf("%w: direct messages must mention at least one account (@user or @user@domain)", domerrors.ErrValidation)
 	}
 	if err := uc.posts.Create(ctx, post); err != nil {
 		return nil, err

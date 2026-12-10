@@ -73,6 +73,8 @@ func (s *Service) HandleInbox(ctx context.Context, signedBy string, body []byte)
 		return s.onLike(ctx, actor, act)
 	case "Announce":
 		return s.onAnnounce(ctx, actor, act)
+	case "Block":
+		return s.onBlock(ctx, actor, act)
 	default:
 		s.Logger.Debug("inbox_ignored", "type", act.Type, "actor", actor)
 		return nil
@@ -89,16 +91,31 @@ func (s *Service) onFollow(ctx context.Context, actor string, act incoming) erro
 	if err != nil {
 		return err
 	}
+	follow := Activity{"id": act.ID, "type": "Follow", "actor": actor, "object": target}
+	if blocked, _ := s.Moderation.Blocked(ctx, target, actor); blocked {
+		s.deliver(ctx, user, s.wrap(user.Username, "Reject", follow, []string{actor}, nil), []string{remote.InboxURL})
+		return nil
+	}
 	existing, findErr := s.Follows.Find(ctx, actor, target)
+	alreadyAccepted := findErr == nil && existing.Status == models.FollowAccepted
+	status := models.FollowAccepted
+	if user.Locked && !alreadyAccepted {
+		status = models.FollowPending
+	}
 	if err := s.Follows.Upsert(ctx, &models.Follow{
-		Follower: actor, Followee: target, Status: models.FollowAccepted, ActivityID: act.ID, CreatedAt: s.now(),
+		Follower: actor, Followee: target, Status: status, ActivityID: act.ID, CreatedAt: s.now(),
 	}); err != nil {
 		return err
 	}
-	if findErr != nil || existing.Status != models.FollowAccepted {
+	if status == models.FollowPending {
+		if findErr != nil {
+			s.notify(ctx, user.ID, models.NotifyRequest, actor, "")
+		}
+		return nil // waits for the user to authorize
+	}
+	if !alreadyAccepted {
 		s.notify(ctx, user.ID, models.NotifyFollow, actor, "")
 	}
-	follow := Activity{"id": act.ID, "type": "Follow", "actor": actor, "object": target}
 	s.deliver(ctx, user, s.wrap(user.Username, "Accept", follow, []string{actor}, nil), []string{remote.InboxURL})
 	return nil
 }
@@ -136,6 +153,9 @@ func (s *Service) onUndo(ctx context.Context, actor string, act incoming) error 
 		return s.Interactions.Remove(ctx, models.InteractionLike, actor, objectRef(inner.Object))
 	case "Announce":
 		return s.Interactions.Remove(ctx, models.InteractionAnnounce, actor, objectRef(inner.Object))
+	case "Block":
+		_, err := s.Moderation.Unblock(ctx, actor, objectRef(inner.Object))
+		return err
 	}
 	if inner.ID != "" {
 		if _, _, err := s.Interactions.RemoveByActivity(ctx, inner.ID, actor); err != nil && !errors.Is(err, domerrors.ErrNotFound) {
@@ -173,7 +193,7 @@ func (s *Service) onCreate(ctx context.Context, actor string, raw json.RawMessag
 	if note == nil || note.Actor != actor || !s.relevant(ctx, note, addressed) {
 		return nil
 	}
-	if err := s.Notes.Upsert(ctx, note); err != nil {
+	if err := s.storeNote(ctx, note, addressed); err != nil {
 		return err
 	}
 
@@ -212,8 +232,8 @@ func (s *Service) onUpdate(ctx context.Context, actor string, raw json.RawMessag
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			return nil
 		}
-		if note, _ := doc.toRemoteNote(); note != nil && note.Actor == actor {
-			return s.Notes.Upsert(ctx, note)
+		if note, addressed := doc.toRemoteNote(); note != nil && note.Actor == actor {
+			return s.storeNote(ctx, note, addressed)
 		}
 	}
 	return nil
@@ -232,10 +252,13 @@ func (s *Service) onDelete(ctx context.Context, actor string, raw json.RawMessag
 		_ = s.Deps.Notifications.DeleteFor(ctx, actor, "")
 		return s.Actors.Delete(ctx, actor)
 	}
+	if n, err := s.Notes.Find(ctx, id); err != nil || n.Actor != actor {
+		return nil
+	}
 	if err := s.Notes.Delete(ctx, id, actor); err != nil {
 		return err
 	}
-	return s.Deps.Notifications.DeleteFor(ctx, actor, id)
+	return s.Meta.DeleteStatus(ctx, id)
 }
 
 func (s *Service) onLike(ctx context.Context, actor string, act incoming) error {
@@ -283,15 +306,26 @@ func (s *Service) onAnnounce(ctx context.Context, actor string, act incoming) er
 			return nil
 		}
 		note, _ := doc.toRemoteNote()
-		if note == nil || note.Visibility == models.VisibilityFollowers {
+		if note == nil || !boostable(note.Visibility) {
 			return nil
 		}
 		if _, err := s.ResolveActor(ctx, note.Actor, signer, false); err != nil {
 			return nil
 		}
-		if err := s.Notes.Upsert(ctx, note); err != nil {
+		if err := s.storeNote(ctx, note, nil); err != nil {
 			return err
 		}
 	}
 	return s.Interactions.Add(ctx, models.InteractionAnnounce, actor, object, act.ID)
+}
+
+// onBlock records that a remote actor blocked a local user and severs follows.
+func (s *Service) onBlock(ctx context.Context, actor string, act incoming) error {
+	target := objectRef(act.Object)
+	if _, ok := s.LocalUsername(target); !ok {
+		return nil
+	}
+	_ = s.Follows.Delete(ctx, actor, target)
+	_ = s.Follows.Delete(ctx, target, actor)
+	return s.Moderation.Block(ctx, actor, target, act.ID, s.now())
 }

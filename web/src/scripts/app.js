@@ -103,12 +103,31 @@ export const icon = (name) =>
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   ICONS[name] + '</svg>';
 
-/** Escape text and turn http(s) URLs into links. */
-export function richText(text) {
-  return esc(text).replace(/https?:\/\/[^\s<>"']+/g, (u) => {
-    const raw = u.replace(/&amp;/g, '&');
-    return '<a href="' + esc(raw) + '" target="_blank" rel="nofollow noopener noreferrer">' + u + '</a>';
-  });
+const URL_RE = /https?:\/\/[^\s<>"']+/g;
+const TAG_RE = /(^|[^\p{L}\p{N}_&\/#])#([\p{L}\p{N}_]{1,64})/gu;
+const MENTION_RE = /(^|[\s(])@([A-Za-z0-9_][A-Za-z0-9_.-]*[A-Za-z0-9_])(?:@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?::\d{1,5})?))?/g;
+
+function linkWords(escaped, bareMentions) {
+  return escaped
+    .replace(TAG_RE, (m, pre, tag) => (/^\d+$/.test(tag) ? m : pre + '<a class="hashtag" href="/tags/?tag=' + encodeURIComponent(tag.toLowerCase()) + '">#' + tag + '</a>'))
+    .replace(MENTION_RE, (m, pre, user, domain) =>
+      !domain && !bareMentions ? m : pre + '<a class="mention" href="/@' + encodeURIComponent(user) + (domain ? '@' + encodeURIComponent(domain) : '') + '">@' + user + (domain ? '@' + domain : '') + '</a>');
+}
+
+/**
+ * Escape text and link URLs, #hashtags and @mentions. Bare "@user" is only linked
+ * for local text: remote HTML drops the server of the mentioned account.
+ */
+export function richText(text, bareMentions = true) {
+  const src = String(text ?? '');
+  let out = '';
+  let last = 0;
+  for (const m of src.matchAll(URL_RE)) {
+    out += linkWords(esc(src.slice(last, m.index)), bareMentions);
+    out += '<a href="' + esc(m[0]) + '" target="_blank" rel="nofollow noopener noreferrer">' + esc(m[0]) + '</a>';
+    last = m.index + m[0].length;
+  }
+  return out + linkWords(esc(src.slice(last)), bareMentions);
 }
 
 function count(n) {
@@ -118,14 +137,14 @@ function count(n) {
 function statusHTML(s, { large = false, viewer = null } = {}) {
   const a = s.author;
   const own = viewer && a.local && a.username === viewer.username;
-  const vis = s.visibility !== 'public' ? '<span class="vis-pill">' + esc(s.visibility) + '</span>' : '';
+  const vis = s.visibility !== 'public' ? '<span class="vis-pill vis-' + esc(s.visibility) + '">' + esc(s.visibility === 'direct' ? 'direct message' : s.visibility) + '</span>' : '';
   const booster = s.boosted_by
     ? '<a class="boost-tag" href="' + profilePath(s.boosted_by) + '">' + icon('boost') + esc(s.boosted_by.display_name || s.boosted_by.username) + ' boosted</a>'
     : '';
   const reply = s.in_reply_to ? '<a class="reply-tag" href="/notes/?uri=' + encodeURIComponent(s.in_reply_to) + '">Replying to a note</a>' : '';
-  const text = '<p class="post-text">' + richText(s.content) + '</p>';
+  const text = '<p class="post-text">' + richText(s.content, s.local) + '</p>';
   const body = s.content_warning ? '<details class="cw"><summary>' + esc(s.content_warning) + '</summary>' + text + '</details>' : text;
-  const canBoost = s.visibility !== 'followers';
+  const canBoost = s.visibility === 'public' || s.visibility === 'unlisted';
   return (
     '<article class="post-card' + (large ? ' is-large' : '') + '" data-uri="' + esc(s.uri) + '">' +
     booster +
@@ -188,7 +207,7 @@ export async function renderStatuses(container, statuses, opts = {}) {
     if (!(await me)) return goLogin();
     if (act === 'reply') {
       if (opts.onReply) opts.onReply(s);
-      else location.href = '/?reply=' + encodeURIComponent(s.uri) + '&to=' + encodeURIComponent(s.author.acct);
+      else location.href = '/?reply=' + encodeURIComponent(s.uri) + '&to=' + encodeURIComponent(s.author.acct) + (s.visibility === 'direct' ? '&visibility=direct' : '');
       return;
     }
     if (act === 'delete') {

@@ -34,6 +34,7 @@ import Icon from '../components/Icon.astro';
             <option value="public">Public</option>
             <option value="unlisted">Unlisted</option>
             <option value="followers">Followers only</option>
+            <option value="direct">Direct (mentioned only)</option>
           </select>
           <button id="cw-toggle" type="button" class="btn-outline btn-xs" aria-pressed="false" title="Add content warning">CW</button>
           <span id="char-count" class="char-count">0 / 500</span>
@@ -202,8 +203,14 @@ import Icon from '../components/Icon.astro';
     avatar($('composer-avatar'), u.username);
     switchTab(saved && endpoints[saved] ? saved : 'home');
     const reply = params.get('reply');
+    const vis = params.get('visibility');
+    if (vis && [...$('post-visibility').options].some((o) => o.value === vis)) $('post-visibility').value = vis;
     if (reply) setReply(reply, params.get('to') || 'note');
-    else if (params.has('compose')) content.focus();
+    else if (params.has('compose')) {
+      if (params.get('to')) content.value = '@' + params.get('to') + ' ';
+      updateCount();
+      content.focus();
+    }
     if (reply || params.has('compose')) history.replaceState(null, '', '/');
   });
 </script>

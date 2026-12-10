@@ -36,12 +36,12 @@ func NewMariaRemoteActorRepository(db *sql.DB) *MariaRemoteActorRepository {
 }
 
 const actorCols = `id, preferred_username, domain, display_name, COALESCE(bio, ''), url, inbox_url, shared_inbox_url,
-	outbox_url, followers_url, public_key_pem, key_id, updated_at`
+	outbox_url, followers_url, public_key_pem, key_id, locked, updated_at`
 
 func scanActor(row rowScanner) (*models.RemoteActor, error) {
 	var a models.RemoteActor
 	err := row.Scan(&a.ID, &a.Username, &a.Domain, &a.DisplayName, &a.Bio, &a.URL, &a.InboxURL, &a.SharedInboxURL,
-		&a.OutboxURL, &a.FollowersURL, &a.PublicKeyPEM, &a.KeyID, &a.UpdatedAt)
+		&a.OutboxURL, &a.FollowersURL, &a.PublicKeyPEM, &a.KeyID, &a.Locked, &a.UpdatedAt)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -50,15 +50,15 @@ func scanActor(row rowScanner) (*models.RemoteActor, error) {
 
 func (r *MariaRemoteActorRepository) Upsert(ctx context.Context, a *models.RemoteActor) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO remote_actors (id, preferred_username, domain, display_name, bio, url,
-		inbox_url, shared_inbox_url, outbox_url, followers_url, public_key_pem, key_id, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		inbox_url, shared_inbox_url, outbox_url, followers_url, public_key_pem, key_id, locked, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE preferred_username = VALUES(preferred_username), domain = VALUES(domain),
 			display_name = VALUES(display_name), bio = VALUES(bio), url = VALUES(url), inbox_url = VALUES(inbox_url),
 			shared_inbox_url = VALUES(shared_inbox_url), outbox_url = VALUES(outbox_url),
 			followers_url = VALUES(followers_url), public_key_pem = VALUES(public_key_pem),
-			key_id = VALUES(key_id), updated_at = VALUES(updated_at)`,
+			key_id = VALUES(key_id), locked = VALUES(locked), updated_at = VALUES(updated_at)`,
 		a.ID, a.Username, a.Domain, a.DisplayName, a.Bio, a.URL, a.InboxURL, a.SharedInboxURL,
-		a.OutboxURL, a.FollowersURL, a.PublicKeyPEM, a.KeyID, a.UpdatedAt)
+		a.OutboxURL, a.FollowersURL, a.PublicKeyPEM, a.KeyID, a.Locked, a.UpdatedAt)
 	return err
 }
 
@@ -183,6 +183,11 @@ func (r *MariaFollowRepository) RemoteFollowerInboxes(ctx context.Context, follo
 func (r *MariaFollowRepository) LocalFollowers(ctx context.Context, followee, localPrefix string) ([]string, error) {
 	return r.list(ctx, `SELECT follower FROM follows WHERE followee = ? AND status = 'accepted' AND follower LIKE ?`,
 		followee, localPrefix+"%")
+}
+
+func (r *MariaFollowRepository) ListRequests(ctx context.Context, followee string, limit int) ([]string, error) {
+	return r.list(ctx, `SELECT follower FROM follows WHERE followee = ? AND status = 'pending'
+		ORDER BY created_at DESC LIMIT ?`, followee, limit)
 }
 
 func (r *MariaFollowRepository) DeleteAllFor(ctx context.Context, uri string) error {

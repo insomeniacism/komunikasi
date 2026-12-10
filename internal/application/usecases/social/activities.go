@@ -62,6 +62,8 @@ func (s *Service) audience(username, visibility string, mentions []models.Mentio
 		return []string{followers}, append([]string{asPublic}, mentioned...)
 	case models.VisibilityFollowers:
 		return append([]string{followers}, mentioned...), nil
+	case models.VisibilityDirect:
+		return mentioned, nil
 	default:
 		return []string{asPublic}, append([]string{followers}, mentioned...)
 	}
@@ -79,7 +81,7 @@ func (s *Service) ActorObject(u *models.User) Activity {
 		"summary":                   NoteContentHTML(u.Bio, nil),
 		"url":                       "https://" + s.HostDomain + "/@" + u.Username,
 		"published":                 u.CreatedAt.UTC().Format(time.RFC3339),
-		"manuallyApprovesFollowers": false,
+		"manuallyApprovesFollowers": u.Locked,
 		"discoverable":              true,
 		"inbox":                     id + "/inbox",
 		"outbox":                    id + "/outbox",
@@ -102,7 +104,7 @@ func (s *Service) NoteObject(p *models.Post) Activity {
 		"type":         "Note",
 		"url":          p.URL,
 		"attributedTo": s.ActorURI(p.AuthorUsername),
-		"content":      NoteContentHTML(p.Content, p.Mentions),
+		"content":      s.linkTags(NoteContentHTML(p.Content, p.Mentions)),
 		"published":    p.CreatedAt.UTC().Format(time.RFC3339),
 		"to":           to,
 		"cc":           nonNil(cc),
@@ -115,11 +117,14 @@ func (s *Service) NoteObject(p *models.Post) Activity {
 	if p.InReplyTo != "" {
 		note["inReplyTo"] = p.InReplyTo
 	}
-	if len(p.Mentions) > 0 {
-		tags := make([]Activity, 0, len(p.Mentions))
-		for _, m := range p.Mentions {
-			tags = append(tags, Activity{"type": "Mention", "href": m.URI, "name": "@" + m.Acct})
-		}
+	tags := make([]Activity, 0, len(p.Mentions))
+	for _, m := range p.Mentions {
+		tags = append(tags, Activity{"type": "Mention", "href": m.URI, "name": "@" + m.Acct})
+	}
+	for _, t := range ExtractTags(p.Content) {
+		tags = append(tags, Activity{"type": "Hashtag", "href": s.tagURL(t), "name": "#" + t})
+	}
+	if len(tags) > 0 {
 		note["tag"] = tags
 	}
 	return note

@@ -139,7 +139,11 @@ func (r *MariaStatusRepository) Home(ctx context.Context, viewer string, before 
 	if err != nil {
 		return nil, err
 	}
-	return merge(limit, local, remote, boosts), nil
+	direct, err := r.Direct(ctx, viewer, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return merge(limit, local, remote, boosts, direct), nil
 }
 
 func (r *MariaStatusRepository) Public(ctx context.Context, localOnly bool, before time.Time, limit int) ([]apprepo.TimelineEntry, error) {
@@ -376,4 +380,80 @@ func (r *MariaStatusRepository) Authors(ctx context.Context, uris []string) (map
 		out[u] = models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL}
 	}
 	return out, nil
+}
+
+func (r *MariaStatusRepository) Tag(ctx context.Context, tag string, before time.Time, limit int) ([]apprepo.TimelineEntry, error) {
+	return r.entries(ctx, `SELECT uri, created_at, '' FROM status_tags WHERE tag = ? AND created_at < ?
+		ORDER BY created_at DESC LIMIT ?`, tag, before, limit)
+}
+
+func (r *MariaStatusRepository) Direct(ctx context.Context, viewer string, before time.Time, limit int) ([]apprepo.TimelineEntry, error) {
+	name, _ := r.localUsername(viewer)
+	local, err := r.entries(ctx, `SELECT p.uri, p.created_at, '' FROM posts p JOIN users u ON u.id = p.user_id
+		WHERE p.visibility = 'direct' AND p.created_at < ?
+			AND (u.username = ? OR p.uri IN (SELECT uri FROM status_recipients WHERE actor = ?))
+		ORDER BY p.created_at DESC LIMIT ?`, before, name, viewer, limit)
+	if err != nil {
+		return nil, err
+	}
+	remote, err := r.entries(ctx, `SELECT n.uri, n.published, '' FROM remote_notes n
+		JOIN status_recipients s ON s.uri = n.uri
+		WHERE s.actor = ? AND n.visibility = 'direct' AND n.published < ?
+		ORDER BY n.published DESC LIMIT ?`, viewer, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return merge(limit, local, remote), nil
+}
+
+func (r *MariaStatusRepository) SearchStatuses(ctx context.Context, q string, limit int) ([]apprepo.TimelineEntry, error) {
+	pattern := "%" + likeEscape(q) + "%"
+	local, err := r.entries(ctx, `SELECT uri, created_at, '' FROM posts WHERE visibility = 'public' AND content LIKE ?
+		ORDER BY created_at DESC LIMIT ?`, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	remote, err := r.entries(ctx, `SELECT uri, published, '' FROM remote_notes WHERE visibility = 'public' AND content LIKE ?
+		ORDER BY published DESC LIMIT ?`, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	return merge(limit, local, remote), nil
+}
+
+func (r *MariaStatusRepository) SearchAccounts(ctx context.Context, q string, limit int) ([]models.Author, error) {
+	pattern := "%" + likeEscape(q) + "%"
+	out := make([]models.Author, 0)
+	rows, err := r.db.QueryContext(ctx, `SELECT username, display_name FROM users
+		WHERE suspended_at IS NULL AND (username LIKE ? OR display_name LIKE ?) ORDER BY username LIMIT ?`, pattern, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var name, display string
+		if err := rows.Scan(&name, &display); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, models.Author{URI: r.localPrefix + name, Username: name, Acct: name, DisplayName: display, Local: true})
+	}
+	rows.Close()
+	rows, err = r.db.QueryContext(ctx, `SELECT `+actorCols+` FROM remote_actors
+		WHERE preferred_username LIKE ? OR display_name LIKE ? ORDER BY updated_at DESC LIMIT ?`, pattern, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		a, err := scanActor(rows)
+		if err != nil {
+			return nil, err
+		}
+		display := a.DisplayName
+		if display == "" {
+			display = a.Username
+		}
+		out = append(out, models.Author{URI: a.ID, Username: a.Username, Acct: a.Acct(), DisplayName: display, URL: a.URL})
+	}
+	return out, rows.Err()
 }

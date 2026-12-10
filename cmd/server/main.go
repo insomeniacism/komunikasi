@@ -85,6 +85,8 @@ func main() {
 		Notifications: repositories.NewMariaNotificationRepository(sqlDB),
 		Deliveries:    repositories.NewMariaDeliveryRepository(sqlDB),
 		Statuses:      repositories.NewMariaStatusRepository(sqlDB, "https://"+cfg.AppDomain+"/users/"),
+		Moderation:    repositories.NewMariaModerationRepository(sqlDB),
+		Meta:          repositories.NewMariaMetaRepository(sqlDB),
 		Fetcher:       fedClient,
 		Deliverer:     fedClient,
 		Cache:         redisCache,

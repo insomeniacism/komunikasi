@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -218,15 +219,159 @@ func (c *SocialController) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		DisplayName string `json:"display_name"`
 		Bio         string `json:"bio"`
+		Locked      *bool  `json:"locked"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
 		writeError(w, domerrors.ErrValidation)
 		return
 	}
-	updated, err := c.social.UpdateProfile(r.Context(), u, body.DisplayName, body.Bio)
+	updated, err := c.social.UpdateProfile(r.Context(), u, body.DisplayName, body.Bio, body.Locked)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
+}
+
+// ---- moderation, search, tags and direct messages -------------------------
+
+func (c *SocialController) relationship(w http.ResponseWriter, rel *models.Relationship, err error) {
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"relationship": rel})
+}
+
+func (c *SocialController) Block(w http.ResponseWriter, r *http.Request) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	acct := r.URL.Query().Get("acct")
+	if r.Method == http.MethodDelete {
+		rel, err := c.social.Unblock(r.Context(), u, acct)
+		c.relationship(w, rel, err)
+		return
+	}
+	rel, err := c.social.Block(r.Context(), u, acct)
+	c.relationship(w, rel, err)
+}
+
+func (c *SocialController) Mute(w http.ResponseWriter, r *http.Request) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	rel, err := c.social.Mute(r.Context(), u, r.URL.Query().Get("acct"), r.Method != http.MethodDelete)
+	c.relationship(w, rel, err)
+}
+
+func (c *SocialController) listAuthors(w http.ResponseWriter, r *http.Request, load func(*models.User) ([]models.Author, error)) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	items, err := load(u)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (c *SocialController) Blocks(w http.ResponseWriter, r *http.Request) {
+	c.listAuthors(w, r, func(u *models.User) ([]models.Author, error) { return c.social.Blocks(r.Context(), u, false) })
+}
+
+func (c *SocialController) Mutes(w http.ResponseWriter, r *http.Request) {
+	c.listAuthors(w, r, func(u *models.User) ([]models.Author, error) { return c.social.Blocks(r.Context(), u, true) })
+}
+
+func (c *SocialController) FollowRequests(w http.ResponseWriter, r *http.Request) {
+	c.listAuthors(w, r, func(u *models.User) ([]models.Author, error) { return c.social.FollowRequests(r.Context(), u) })
+}
+
+func (c *SocialController) AuthorizeFollow(w http.ResponseWriter, r *http.Request) {
+	c.answerFollow(w, r, true)
+}
+func (c *SocialController) RejectFollow(w http.ResponseWriter, r *http.Request) {
+	c.answerFollow(w, r, false)
+}
+
+func (c *SocialController) answerFollow(w http.ResponseWriter, r *http.Request, accept bool) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	rel, err := c.social.AnswerFollowRequest(r.Context(), u, r.URL.Query().Get("acct"), accept)
+	c.relationship(w, rel, err)
+}
+
+func (c *SocialController) Report(w http.ResponseWriter, r *http.Request) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	var body struct {
+		Acct     string   `json:"acct"`
+		Statuses []string `json:"statuses"`
+		Comment  string   `json:"comment"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, domerrors.ErrValidation)
+		return
+	}
+	rep, err := c.social.Report(r.Context(), u, body.Acct, body.Statuses, body.Comment)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"report": rep})
+}
+
+func (c *SocialController) Search(w http.ResponseWriter, r *http.Request) {
+	res, err := c.social.Search(r.Context(), c.auth.optionalUser(r), r.URL.Query().Get("q"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (c *SocialController) TagTimeline(w http.ResponseWriter, r *http.Request) {
+	items, err := c.social.TagTimeline(r.Context(), c.auth.optionalUser(r), r.URL.Query().Get("tag"), queryTime(r, "before"), queryLimit(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (c *SocialController) DirectTimeline(w http.ResponseWriter, r *http.Request) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	items, err := c.social.DirectTimeline(r.Context(), u, queryTime(r, "before"), queryLimit(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (c *SocialController) TrendingTags(w http.ResponseWriter, r *http.Request) {
+	items, err := c.social.TrendingTags(r.Context(), queryLimit(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// TagRedirect sends /tags/{tag} (hashtag links in federated HTML) to the tag page.
+func (c *SocialController) TagRedirect(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/tags/?tag="+url.QueryEscape(r.PathValue("tag")), http.StatusFound)
 }

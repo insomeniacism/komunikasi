@@ -28,14 +28,12 @@ func (r *MariaUserRepository) Create(ctx context.Context, u *models.User) error 
 }
 
 func (r *MariaUserRepository) FindByUsername(ctx context.Context, username string) (*models.User, error) {
-	const q = `SELECT id, username, display_name, password_hash, bio, public_key_pem, private_key_pem, created_at, updated_at
-		FROM users WHERE username = ? LIMIT 1`
+	const q = `SELECT ` + userCols + ` FROM users WHERE username = ? LIMIT 1`
 	return scanUser(r.db.QueryRowContext(ctx, q, username))
 }
 
 func (r *MariaUserRepository) FindByID(ctx context.Context, id string) (*models.User, error) {
-	const q = `SELECT id, username, display_name, password_hash, bio, public_key_pem, private_key_pem, created_at, updated_at
-		FROM users WHERE id = ? LIMIT 1`
+	const q = `SELECT ` + userCols + ` FROM users WHERE id = ? LIMIT 1`
 	return scanUser(r.db.QueryRowContext(ctx, q, id))
 }
 
@@ -50,12 +48,25 @@ func (r *MariaUserRepository) UpdateProfile(ctx context.Context, id, displayName
 	return err
 }
 
-func scanUser(row *sql.Row) (*models.User, error) {
+const userCols = `id, username, display_name, password_hash, bio, public_key_pem, private_key_pem,
+	locked, role, suspended_at, created_at, updated_at`
+
+func (r *MariaUserRepository) SetLocked(ctx context.Context, id string, locked bool) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE users SET locked = ? WHERE id = ?`, locked, id)
+	return err
+}
+
+func scanUser(row rowScanner) (*models.User, error) {
 	var u models.User
+	var suspended sql.NullTime
 	err := row.Scan(
 		&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Bio,
-		&u.PublicKeyPEM, &u.PrivateKeyPEM, &u.CreatedAt, &u.UpdatedAt,
+		&u.PublicKeyPEM, &u.PrivateKeyPEM, &u.Locked, &u.Role, &suspended, &u.CreatedAt, &u.UpdatedAt,
 	)
+	if suspended.Valid {
+		t := suspended.Time
+		u.SuspendedAt = &t
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domerrors.ErrNotFound
 	}

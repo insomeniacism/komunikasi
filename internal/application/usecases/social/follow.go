@@ -59,15 +59,22 @@ func (s *Service) Follow(ctx context.Context, viewer *models.User, acct string) 
 	if t.URI == me {
 		return nil, fmt.Errorf("%w: you cannot follow yourself", domerrors.ErrValidation)
 	}
-	if f, err := s.Follows.Find(ctx, me, t.URI); err == nil && f.Status == models.FollowAccepted {
+	if f, err := s.Follows.Find(ctx, me, t.URI); err == nil && (f.Status == models.FollowAccepted || t.User != nil) {
 		return s.Relationship(ctx, viewer, t.URI)
+	}
+	if s.blockedEither(ctx, me, t.URI) {
+		return nil, fmt.Errorf("%w: this account is blocked", domerrors.ErrForbidden)
 	}
 
 	if t.User != nil {
-		if err := s.Follows.Upsert(ctx, &models.Follow{Follower: me, Followee: t.URI, Status: models.FollowAccepted, CreatedAt: s.now()}); err != nil {
+		status, kind := models.FollowAccepted, models.NotifyFollow
+		if t.User.Locked {
+			status, kind = models.FollowPending, models.NotifyRequest
+		}
+		if err := s.Follows.Upsert(ctx, &models.Follow{Follower: me, Followee: t.URI, Status: status, CreatedAt: s.now()}); err != nil {
 			return nil, err
 		}
-		s.notify(ctx, t.User.ID, models.NotifyFollow, me, "")
+		s.notify(ctx, t.User.ID, kind, me, "")
 		return s.Relationship(ctx, viewer, t.URI)
 	}
 
@@ -98,14 +105,27 @@ func (s *Service) Unfollow(ctx context.Context, viewer *models.User, acct string
 	if err := s.Follows.Delete(ctx, me, t.URI); err != nil {
 		return nil, err
 	}
-	if t.Remote != nil {
-		follow := Activity{"id": f.ActivityID, "type": "Follow", "actor": me, "object": t.URI}
-		if f.ActivityID == "" {
-			delete(follow, "id")
-		}
-		s.deliver(ctx, viewer, s.wrap(viewer.Username, "Undo", follow, []string{t.URI}, nil), []string{t.Remote.InboxURL})
-	}
+	s.undoFollow(ctx, viewer, t, f)
 	return s.Relationship(ctx, viewer, t.URI)
+}
+
+// undoFollow tells a remote server that viewer no longer follows t.
+func (s *Service) undoFollow(ctx context.Context, viewer *models.User, t *target, f *models.Follow) {
+	if t.Remote == nil {
+		return
+	}
+	me := s.ActorURI(viewer.Username)
+	follow := Activity{"id": f.ActivityID, "type": "Follow", "actor": me, "object": t.URI}
+	if f.ActivityID == "" {
+		delete(follow, "id")
+	}
+	s.deliver(ctx, viewer, s.wrap(viewer.Username, "Undo", follow, []string{t.URI}, nil), []string{t.Remote.InboxURL})
+}
+
+func (s *Service) blockedEither(ctx context.Context, a, b string) bool {
+	x, _ := s.Moderation.Blocked(ctx, a, b)
+	y, _ := s.Moderation.Blocked(ctx, b, a)
+	return x || y
 }
 
 // Relationship describes how viewer (may be nil) relates to the actor at uri.
@@ -126,6 +146,9 @@ func (s *Service) Relationship(ctx context.Context, viewer *models.User, uri str
 	if f, err := s.Follows.Find(ctx, uri, me); err == nil {
 		rel.FollowedBy = f.Status == models.FollowAccepted
 	}
+	rel.Blocking, _ = s.Moderation.Blocked(ctx, me, uri)
+	rel.BlockedBy, _ = s.Moderation.Blocked(ctx, uri, me)
+	rel.Muting, _ = s.Moderation.Muted(ctx, me, uri)
 	return rel, nil
 }
 

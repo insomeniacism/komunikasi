@@ -13,6 +13,7 @@ type UserRepository interface {
 	FindByID(ctx context.Context, id string) (*models.User, error)
 	Count(ctx context.Context) (int, error)
 	UpdateProfile(ctx context.Context, id, displayName, bio string, updatedAt time.Time) error
+	SetLocked(ctx context.Context, id string, locked bool) error
 }
 
 type PostRepository interface {
@@ -57,6 +58,39 @@ type FollowRepository interface {
 	// LocalFollowers returns accepted followers whose URI starts with localPrefix.
 	LocalFollowers(ctx context.Context, followee, localPrefix string) ([]string, error)
 	DeleteAllFor(ctx context.Context, uri string) error
+	// ListRequests returns pending followers of followee, newest first.
+	ListRequests(ctx context.Context, followee string, limit int) ([]string, error)
+}
+
+// ModerationRepository stores blocks, mutes and reports (actors are URIs).
+type ModerationRepository interface {
+	Block(ctx context.Context, actor, target, activityID string, now time.Time) error
+	// Unblock removes the block and returns the Block activity id (may be empty).
+	Unblock(ctx context.Context, actor, target string) (string, error)
+	Blocked(ctx context.Context, actor, target string) (bool, error)
+	ListBlocks(ctx context.Context, actor string, limit int) ([]string, error)
+	Mute(ctx context.Context, actor, target string, now time.Time) error
+	Unmute(ctx context.Context, actor, target string) error
+	Muted(ctx context.Context, actor, target string) (bool, error)
+	ListMutes(ctx context.Context, actor string, limit int) ([]string, error)
+	// Hidden returns actors viewer should not see: blocked by or blocking viewer, or muted.
+	Hidden(ctx context.Context, viewer string) (map[string]bool, error)
+	// Hides reports whether actor is hidden from viewer (see Hidden).
+	Hides(ctx context.Context, viewer, actor string) (bool, error)
+	CreateReport(ctx context.Context, r *models.Report) error
+	ListReports(ctx context.Context, open bool, limit int) ([]*models.Report, error)
+	ResolveReport(ctx context.Context, id int64, now time.Time) error
+}
+
+// MetaRepository stores per-status hashtags and explicit recipients.
+type MetaRepository interface {
+	SetRecipients(ctx context.Context, uri string, actors []string) error
+	IsRecipient(ctx context.Context, uri, actor string) (bool, error)
+	SetTags(ctx context.Context, uri string, tags []string, at time.Time) error
+	// DeleteStatus removes tags, recipients, interactions and notifications of a status.
+	DeleteStatus(ctx context.Context, uri string) error
+	TrendingTags(ctx context.Context, since time.Time, limit int) ([]models.TagCount, error)
+	SearchTags(ctx context.Context, prefix string, limit int) ([]models.TagCount, error)
 }
 
 type RemoteNoteRepository interface {
@@ -112,4 +146,10 @@ type StatusRepository interface {
 	Replies(ctx context.Context, uri string, limit int) ([]string, error)
 	// Authors hydrates display info for actor URIs (local and remote).
 	Authors(ctx context.Context, uris []string) (map[string]models.Author, error)
+	// Tag returns public statuses carrying a hashtag.
+	Tag(ctx context.Context, tag string, before time.Time, limit int) ([]TimelineEntry, error)
+	// Direct returns direct statuses written by or addressed to viewer.
+	Direct(ctx context.Context, viewer string, before time.Time, limit int) ([]TimelineEntry, error)
+	SearchStatuses(ctx context.Context, q string, limit int) ([]TimelineEntry, error)
+	SearchAccounts(ctx context.Context, q string, limit int) ([]models.Author, error)
 }

@@ -45,14 +45,33 @@ func (s *Service) viewerURI(viewer *models.User) string {
 
 // canView applies visibility rules for viewer (nil = anonymous).
 func (s *Service) canView(ctx context.Context, viewer *models.User, st *models.Status) bool {
-	if st.Visibility != models.VisibilityFollowers {
+	if st.Visibility == models.VisibilityPublic || st.Visibility == models.VisibilityUnlisted {
 		return true
 	}
 	if viewer == nil {
 		return false
 	}
 	me := s.ActorURI(viewer.Username)
-	return st.Author.URI == me || s.isFollowing(ctx, me, st.Author.URI)
+	if st.Author.URI == me {
+		return true
+	}
+	if st.Visibility == models.VisibilityFollowers && s.isFollowing(ctx, me, st.Author.URI) {
+		return true
+	}
+	ok, _ := s.Meta.IsRecipient(ctx, st.URI, me)
+	return ok
+}
+
+// hiddenFor returns the actors blocked/muted relative to viewer (nil for anonymous).
+func (s *Service) hiddenFor(ctx context.Context, viewer *models.User) map[string]bool {
+	if viewer == nil {
+		return nil
+	}
+	hidden, err := s.Moderation.Hidden(ctx, s.ActorURI(viewer.Username))
+	if err != nil {
+		s.Logger.Warn("hidden_lookup_failed", "error", err)
+	}
+	return hidden
 }
 
 // hydrate turns timeline entries into visible statuses, preserving order.
@@ -73,16 +92,17 @@ func (s *Service) hydrate(ctx context.Context, viewer *models.User, entries []re
 	if err != nil {
 		return nil, err
 	}
+	hidden := s.hiddenFor(ctx, viewer)
 	out := make([]*models.Status, 0, len(entries))
 	for _, e := range entries {
 		base, ok := byURI[e.URI]
-		if !ok || !s.canView(ctx, viewer, base) {
+		if !ok || hidden[base.Author.URI] || (e.BoostedBy != "" && hidden[e.BoostedBy]) || !s.canView(ctx, viewer, base) {
 			continue
 		}
 		st := *base
 		st.SortAt = e.SortAt
 		if e.BoostedBy != "" {
-			if st.Visibility == models.VisibilityFollowers {
+			if !boostable(st.Visibility) {
 				continue // only public/unlisted posts can be boosted
 			}
 			a := authors[e.BoostedBy]
@@ -245,7 +265,10 @@ func (n *noteDoc) toRemoteNote() (*models.RemoteNote, []string) {
 		}
 	}
 	if visibility == "" {
-		return nil, nil // direct messages are not supported yet
+		if len(to)+len(cc) == 0 {
+			return nil, nil
+		}
+		visibility = models.VisibilityDirect
 	}
 	note := &models.RemoteNote{
 		URI:            n.ID,
@@ -264,12 +287,20 @@ func (n *noteDoc) toRemoteNote() (*models.RemoteNote, []string) {
 	var tags []struct {
 		Type string `json:"type"`
 		Href string `json:"href"`
+		Name string `json:"name"`
 	}
 	_ = json.Unmarshal(n.Tag, &tags)
 	var mentions []string
 	for _, t := range tags {
-		if t.Type == "Mention" && t.Href != "" {
-			mentions = append(mentions, t.Href)
+		switch t.Type {
+		case "Mention":
+			if t.Href != "" {
+				mentions = append(mentions, t.Href)
+			}
+		case "Hashtag":
+			if tag := NormalizeTag(t.Name); tag != "" && len(note.Tags) < maxTags {
+				note.Tags = append(note.Tags, tag)
+			}
 		}
 	}
 	return note, append(mentions, append(to, cc...)...)
@@ -306,7 +337,34 @@ func (s *Service) ensureNote(ctx context.Context, viewer *models.User, uri strin
 	if _, err := s.ResolveActor(ctx, note.Actor, s.signer(viewer), false); err != nil {
 		return err
 	}
-	return s.Notes.Upsert(ctx, note)
+	return s.storeNote(ctx, note, nil)
+}
+
+// storeNote saves a remote note with its hashtags and local recipients.
+func (s *Service) storeNote(ctx context.Context, note *models.RemoteNote, addressed []string) error {
+	if err := s.Notes.Upsert(ctx, note); err != nil {
+		return err
+	}
+	if note.Visibility == models.VisibilityPublic && len(note.Tags) > 0 {
+		if err := s.Meta.SetTags(ctx, note.URI, note.Tags, note.Published); err != nil {
+			return err
+		}
+	}
+	if note.Visibility == models.VisibilityFollowers || note.Visibility == models.VisibilityDirect {
+		var locals []string
+		for _, a := range addressed {
+			if _, ok := s.LocalUsername(a); ok {
+				locals = append(locals, a)
+			}
+		}
+		return s.Meta.SetRecipients(ctx, note.URI, locals)
+	}
+	return nil
+}
+
+// boostable reports whether statuses with this visibility may be announced.
+func boostable(visibility string) bool {
+	return visibility == models.VisibilityPublic || visibility == models.VisibilityUnlisted
 }
 
 // ---- interactions ----------------------------------------------------------
@@ -354,8 +412,8 @@ func (s *Service) Boost(ctx context.Context, viewer *models.User, uri string) (*
 	if err != nil {
 		return nil, err
 	}
-	if st.Visibility == models.VisibilityFollowers {
-		return nil, fmt.Errorf("%w: followers-only posts cannot be boosted", domerrors.ErrValidation)
+	if !boostable(st.Visibility) {
+		return nil, fmt.Errorf("%w: followers-only and direct posts cannot be boosted", domerrors.ErrValidation)
 	}
 	me := s.ActorURI(viewer.Username)
 	if !st.Boosted {
@@ -447,7 +505,24 @@ func (s *Service) Published(ctx context.Context, author *models.User, p *models.
 	note := s.NoteObject(p)
 	activity := s.wrap(author.Username, "Create", note, note["to"].([]string), note["cc"].([]string))
 
-	inboxes := s.followerInboxes(ctx, author)
+	var inboxes []string
+	if p.Visibility != models.VisibilityDirect {
+		inboxes = s.followerInboxes(ctx, author)
+	}
+	if p.Visibility == models.VisibilityFollowers || p.Visibility == models.VisibilityDirect {
+		recipients := make([]string, 0, len(p.Mentions))
+		for _, m := range p.Mentions {
+			recipients = append(recipients, m.URI)
+		}
+		if err := s.Meta.SetRecipients(ctx, p.URI, recipients); err != nil {
+			s.Logger.Error("recipients_store_failed", "error", err)
+		}
+	}
+	if p.Visibility == models.VisibilityPublic {
+		if err := s.Meta.SetTags(ctx, p.URI, ExtractTags(p.Content), p.CreatedAt); err != nil {
+			s.Logger.Error("tags_store_failed", "error", err)
+		}
+	}
 	notified := map[string]bool{me: true}
 	for _, m := range p.Mentions {
 		if u, err := s.localUser(ctx, m.URI); err == nil {
@@ -459,7 +534,7 @@ func (s *Service) Published(ctx context.Context, author *models.User, p *models.
 		}
 		inboxes = append(inboxes, s.inboxOf(ctx, m.URI, author))
 	}
-	if p.InReplyTo != "" {
+	if p.InReplyTo != "" && p.Visibility != models.VisibilityDirect {
 		if parent, err := s.Status(ctx, author, p.InReplyTo); err == nil {
 			if parent.Local {
 				if u, err := s.localUser(ctx, parent.Author.URI); err == nil && !notified[parent.Author.URI] {
@@ -475,10 +550,15 @@ func (s *Service) Published(ctx context.Context, author *models.User, p *models.
 
 // Deleted federates the removal of a local post.
 func (s *Service) Deleted(ctx context.Context, author *models.User, p *models.Post) {
-	_ = s.Deps.Notifications.DeleteFor(ctx, "", p.URI)
+	if err := s.Meta.DeleteStatus(ctx, p.URI); err != nil {
+		s.Logger.Error("status_cleanup_failed", "error", err)
+	}
 	tombstone := Activity{"id": p.URI, "type": "Tombstone"}
 	activity := s.wrap(author.Username, "Delete", tombstone, []string{asPublic}, nil)
-	inboxes := s.followerInboxes(ctx, author)
+	var inboxes []string
+	if p.Visibility != models.VisibilityDirect {
+		inboxes = s.followerInboxes(ctx, author)
+	}
 	for _, m := range p.Mentions {
 		inboxes = append(inboxes, s.inboxOf(ctx, m.URI, author))
 	}

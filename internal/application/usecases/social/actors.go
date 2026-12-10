@@ -27,6 +27,7 @@ type actorDoc struct {
 	Outbox            string          `json:"outbox"`
 	Followers         string          `json:"followers"`
 	Published         string          `json:"published"`
+	Locked            bool            `json:"manuallyApprovesFollowers"`
 	Endpoints         struct {
 		SharedInbox string `json:"sharedInbox"`
 	} `json:"endpoints"`
@@ -66,6 +67,7 @@ func (d *actorDoc) toModel() (*models.RemoteActor, error) {
 		FollowersURL:   d.Followers,
 		PublicKeyPEM:   d.PublicKey.PublicKeyPem,
 		KeyID:          d.PublicKey.ID,
+		Locked:         d.Locked,
 	}, nil
 }
 

@@ -32,6 +32,8 @@ type Deps struct {
 	Notifications repositories.NotificationRepository
 	Deliveries    repositories.DeliveryRepository
 	Statuses      repositories.StatusRepository
+	Moderation    repositories.ModerationRepository
+	Meta          repositories.MetaRepository
 	Fetcher       services.RemoteFetcher
 	Deliverer     services.ActivityDeliverer
 	Cache         services.CacheService
@@ -105,6 +107,11 @@ func (s *Service) localUser(ctx context.Context, uri string) (*models.User, erro
 }
 
 func (s *Service) notify(ctx context.Context, userID, typ, actor, object string) {
+	if u, err := s.Users.FindByID(ctx, userID); err == nil {
+		if hidden, _ := s.Moderation.Hides(ctx, s.ActorURI(u.Username), actor); hidden {
+			return // blocked or muted
+		}
+	}
 	if err := s.Deps.Notifications.Create(ctx, &models.RawNotification{
 		UserID: userID, Type: typ, Actor: actor, Object: object, CreatedAt: s.now(),
 	}); err != nil {

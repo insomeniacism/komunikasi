@@ -1,0 +1,39 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<Base title="Hashtag — komunikasi" active="search">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <a href="/search/" class="icon-btn" aria-label="Back"><Icon name="back" /></a>
+      <h1 id="tag-title" class="feed-title grow">#</h1>
+    </div>
+  </header>
+  <section id="tag-list" aria-live="polite">
+    <div class="empty-state">Loading…</div>
+  </section>
+</Base>
+
+<script>
+  import { $, api, renderStatuses, emptyState, pager } from '../scripts/app.js';
+
+  const tag = (new URLSearchParams(location.search).get('tag') || '').replace(/^#/, '').toLowerCase();
+  const list = $('tag-list');
+  $('tag-title').textContent = '#' + tag;
+  document.title = '#' + tag + ' — komunikasi';
+  const url = '/api/v1/timelines/tag?tag=' + encodeURIComponent(tag);
+
+  const page = pager(list, async (last) => {
+    const { items } = await api(url + '&before=' + encodeURIComponent(last.sort_at));
+    await renderStatuses(list, items, { append: true });
+    return items;
+  });
+
+  api(url)
+    .then(async ({ items }) => {
+      await renderStatuses(list, items, { empty: 'No public notes with #' + tag + ' yet.' });
+      page.set(items);
+    })
+    .catch((err) => emptyState(list, err.message));
+</script>

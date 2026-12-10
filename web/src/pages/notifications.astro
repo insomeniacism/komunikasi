@@ -8,6 +8,10 @@ import Base from '../layouts/Base.astro';
       <h1 class="feed-title grow">Notifications</h1>
     </div>
   </header>
+  <section id="requests" class="hidden">
+    <h2 class="section-title">Follow requests</h2>
+    <div id="request-list"></div>
+  </section>
   <section id="notif-list" aria-live="polite">
     <div class="empty-state">Loading…</div>
   </section>
@@ -15,12 +19,13 @@ import Base from '../layouts/Base.astro';
 </Base>
 
 <script>
-  import { $, api, me, esc, goLogin, profilePath, statusPath, relTime, emptyState, richText, icon } from '../scripts/app.js';
+  import { $, api, me, esc, goLogin, profilePath, statusPath, relTime, emptyState, icon } from '../scripts/app.js';
 
   const list = $('notif-list');
   const more = $('notif-more');
   const LABELS = {
     follow: ['followed you', 'user'],
+    follow_request: ['requested to follow you', 'user'],
     like: ['liked your note', 'like'],
     announce: ['boosted your note', 'boost'],
     mention: ['mentioned you', 'reply'],
@@ -33,7 +38,7 @@ import Base from '../layouts/Base.astro';
     const who = '<a href="' + profilePath(n.actor) + '" class="post-author">' + esc(n.actor.display_name || n.actor.username) + '</a>';
     const s = n.status;
     const excerpt = s
-      ? '<a class="notif-excerpt" href="' + statusPath(s) + '">' + (s.content_warning ? 'CW: ' + esc(s.content_warning) : richText(s.content.slice(0, 280))) + '</a>'
+      ? '<a class="notif-excerpt" href="' + statusPath(s) + '">' + (s.content_warning ? 'CW: ' + esc(s.content_warning) : esc(s.content.slice(0, 280))) + '</a>'
       : '<span class="account-handle">@' + esc(n.actor.acct) + '</span>';
     return (
       '<article class="notif-row' + (n.read ? '' : ' is-unread') + '">' +
@@ -52,10 +57,40 @@ import Base from '../layouts/Base.astro';
     more.classList.toggle('hidden', items.length < 20);
   }
 
+  async function loadRequests() {
+    const { items } = await api('/api/v1/follow_requests');
+    $('requests').classList.toggle('hidden', !items.length);
+    $('request-list').innerHTML = items
+      .map(
+        (p) =>
+          '<div class="person-row" data-acct="' + esc(p.acct) + '"><a class="person-names grow" href="' + profilePath(p) + '">' +
+          '<span class="account-display">' + esc(p.display_name || p.username) + '</span><span class="account-handle">@' + esc(p.acct) + '</span></a>' +
+          '<button type="button" class="btn-pill btn-sm" data-answer="authorize">Accept</button>' +
+          '<button type="button" class="btn-outline btn-sm" data-answer="reject">Reject</button></div>',
+      )
+      .join('');
+  }
+
+  $('request-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-answer]');
+    if (!btn) return;
+    const row = btn.closest('[data-acct]');
+    btn.disabled = true;
+    try {
+      await api('/api/v1/follow_requests/' + btn.dataset.answer + '?acct=' + encodeURIComponent(row.dataset.acct), { method: 'POST' });
+      row.remove();
+      if (!$('request-list').children.length) $('requests').classList.add('hidden');
+    } catch (err) {
+      btn.disabled = false;
+      alert(err.message);
+    }
+  });
+
   more.addEventListener('click', () => load(true).catch((e) => emptyState(list, e.message)));
 
   me.then(async (u) => {
     if (!u) return goLogin();
+    loadRequests().catch(() => {});
     try {
       await load(false);
     } catch (err) {

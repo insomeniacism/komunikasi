@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Messages — komunikasi" active="messages">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <h1 class="feed-title grow">Messages</h1>
+      <a href="/?compose=1&visibility=direct" class="btn-pill btn-sm">New message</a>
+    </div>
+  </header>
+  <p class="muted page-hint">Direct notes are only visible to you and the accounts you mention.</p>
+  <section id="dm-list" aria-live="polite">
+    <div class="empty-state">Loading…</div>
+  </section>
+</Base>
+
+<script>
+  import { $, api, me, goLogin, renderStatuses, emptyState, pager } from '../scripts/app.js';
+
+  const list = $('dm-list');
+  const page = pager(list, async (last) => {
+    const { items } = await api('/api/v1/timelines/direct?before=' + encodeURIComponent(last.sort_at));
+    await renderStatuses(list, items, { append: true });
+    return items;
+  });
+
+  me.then(async (u) => {
+    if (!u) return goLogin();
+    try {
+      const { items } = await api('/api/v1/timelines/direct');
+      await renderStatuses(list, items, { empty: 'No direct messages yet.' });
+      page.set(items);
+    } catch (err) {
+      emptyState(list, err.message);
+    }
+  });
+</script>

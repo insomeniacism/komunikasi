@@ -21,23 +21,28 @@ import Icon from '../components/Icon.astro';
         autocomplete="off"
         autocapitalize="none"
         spellcheck="false"
-        placeholder="@user@mastodon.social"
-        aria-label="Search accounts"
+        placeholder="Search people, #tags, notes or paste a link"
+        aria-label="Search"
       />
     </form>
     <div id="search-msg" class="form-msg is-err" role="alert"></div>
-    <p class="muted search-hint">
-      Find accounts on this node (<code>@username</code>) or anywhere on the fediverse
-      (<code>@user@domain</code> — Mastodon, Misskey, Pleroma, …).
+    <p id="search-help" class="muted search-hint">
+      Find accounts on this node (<code>@username</code>), anywhere on the fediverse
+      (<code>@user@domain</code> — Mastodon, Misskey, Pleroma, …), hashtags (<code>#tag</code>),
+      public notes by text, or paste a link to a remote note or profile.
     </p>
     <p id="search-guest" class="muted search-hint hidden">
       <a href="/login/?next=/search/">Sign in</a> to look up accounts on other servers.
     </p>
   </section>
+  <section id="res-accounts" class="hidden"><h2 class="section-title">People</h2><div id="acc-list"></div></section>
+  <section id="res-tags" class="hidden"><h2 class="section-title">Hashtags</h2><div id="tag-list"></div></section>
+  <section id="res-statuses" class="hidden"><h2 class="section-title">Notes</h2><div id="status-list"></div></section>
+  <div id="res-empty" class="empty-state hidden">No results.</div>
 </Base>
 
 <script>
-  import { $, me, parseAcct, searchTarget } from '../scripts/app.js';
+  import { $, api, me, parseAcct, esc, colorFor, profilePath, renderStatuses } from '../scripts/app.js';
 
   const input = $('search-q');
   const q = new URLSearchParams(location.search).get('q');
@@ -47,16 +52,53 @@ import Icon from '../components/Icon.astro';
     if (!u) $('search-guest').classList.remove('hidden');
   });
 
+  const show = (id, on) => $(id).classList.toggle('hidden', !on);
+
+  async function run(q) {
+    $('search-msg').textContent = '';
+    ['res-accounts', 'res-tags', 'res-statuses', 'res-empty'].forEach((id) => show(id, false));
+    if (!q.trim()) return;
+    history.replaceState(null, '', '/search/?q=' + encodeURIComponent(q));
+    $('search-help').classList.add('hidden');
+    $('acc-list').innerHTML = '<div class="empty-state">Searching…</div>';
+    show('res-accounts', true);
+    try {
+      const res = await api('/api/v1/search?q=' + encodeURIComponent(q));
+      $('acc-list').innerHTML = res.accounts
+        .map(
+          (p) =>
+            '<a class="person-row" href="' + profilePath(p) + '">' +
+            '<span class="avatar avatar-sm" style="background:' + colorFor(p.acct) + '">' + esc((p.username || '?')[0].toUpperCase()) + '</span>' +
+            '<span class="person-names"><span class="account-display">' + esc(p.display_name || p.username) + '</span>' +
+            '<span class="account-handle">@' + esc(p.acct) + '</span></span></a>',
+        )
+        .join('');
+      show('res-accounts', res.accounts.length > 0);
+      $('tag-list').innerHTML = res.hashtags
+        .map((t) => '<a class="person-row" href="/tags/?tag=' + encodeURIComponent(t.tag) + '"><b>#' + esc(t.tag) + '</b><span class="muted">' + t.count + ' notes</span></a>')
+        .join('');
+      show('res-tags', res.hashtags.length > 0);
+      if (res.statuses.length) await renderStatuses($('status-list'), res.statuses);
+      show('res-statuses', res.statuses.length > 0);
+      show('res-empty', !res.accounts.length && !res.hashtags.length && !res.statuses.length);
+    } catch (err) {
+      show('res-accounts', false);
+      $('search-msg').textContent = err.status === 401 ? 'Sign in to search other servers and links.' : err.message;
+    }
+  }
+
   $('search-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const target = searchTarget(input.value);
-    if (!target) {
-      $('search-msg').textContent = 'Enter a handle like @user or @user@domain.';
+    const q = input.value.trim();
+    // A bare tag goes straight to its timeline.
+    if (/^#[\p{L}\p{N}_]+$/u.test(q)) {
+      location.href = '/tags/?tag=' + encodeURIComponent(q.slice(1).toLowerCase());
       return;
     }
-    location.href = target;
+    run(q);
   });
 
   input.addEventListener('input', () => ($('search-msg').textContent = ''));
-  if (!parseAcct(input.value)) input.focus();
+  if (q) run(q);
+  else if (!parseAcct(input.value)) input.focus();
 </script>

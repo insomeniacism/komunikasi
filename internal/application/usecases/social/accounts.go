@@ -22,6 +22,7 @@ type Account struct {
 	Relationship *models.Relationship `json:"relationship"`
 	Statuses     []*models.Status     `json:"statuses"`
 	Self         bool                 `json:"self"`
+	Locked       bool                 `json:"locked"`
 }
 
 const outboxRefreshTTL = 10 * time.Minute
@@ -41,9 +42,11 @@ func (s *Service) Account(ctx context.Context, viewer *models.User, acct string,
 		out.Author = models.Author{URI: t.URI, Username: t.User.Username, Acct: t.User.Username, DisplayName: t.User.DisplayName, Local: true}
 		out.Bio = t.User.Bio
 		out.CreatedAt = t.User.CreatedAt
+		out.Locked = t.User.Locked
 	} else {
 		out.Author = authorFromRemote(t.Remote)
 		out.Bio = t.Remote.Bio
+		out.Locked = t.Remote.Locked
 		if before.IsZero() {
 			s.refreshOutbox(ctx, viewer, t.Remote)
 		}
@@ -114,7 +117,7 @@ func (s *Service) refreshOutbox(ctx context.Context, viewer *models.User, a *mod
 			continue
 		}
 		if note, _ := doc.toRemoteNote(); note != nil && note.Actor == a.ID {
-			_ = s.Notes.Upsert(ctx, note)
+			_ = s.storeNote(ctx, note, nil)
 		}
 	}
 }
@@ -159,8 +162,12 @@ func (s *Service) Notifications(ctx context.Context, viewer *models.User, before
 	for _, st := range statuses {
 		byURI[st.URI] = st
 	}
+	hidden := s.hiddenFor(ctx, viewer)
 	out := make([]*models.Notification, 0, len(raw))
 	for _, n := range raw {
+		if hidden[n.Actor] {
+			continue
+		}
 		item := &models.Notification{ID: n.ID, Type: n.Type, Actor: authors[n.Actor], CreatedAt: n.CreatedAt, Read: n.Read}
 		if n.Object != "" {
 			item.Status = byURI[n.Object]
@@ -189,7 +196,7 @@ const (
 )
 
 // UpdateProfile changes display name and bio and federates an Update.
-func (s *Service) UpdateProfile(ctx context.Context, viewer *models.User, displayName, bio string) (*models.User, error) {
+func (s *Service) UpdateProfile(ctx context.Context, viewer *models.User, displayName, bio string, locked *bool) (*models.User, error) {
 	displayName = strings.TrimSpace(displayName)
 	bio = strings.TrimSpace(bio)
 	if displayName == "" {
@@ -204,6 +211,12 @@ func (s *Service) UpdateProfile(ctx context.Context, viewer *models.User, displa
 	}
 	updated := *viewer
 	updated.DisplayName, updated.Bio, updated.UpdatedAt = displayName, bio, now
+	if locked != nil && *locked != viewer.Locked {
+		if err := s.Users.SetLocked(ctx, viewer.ID, *locked); err != nil {
+			return nil, err
+		}
+		updated.Locked = *locked
+	}
 	s.deliver(ctx, &updated, s.wrap(updated.Username, "Update", s.ActorObject(&updated), []string{asPublic}, nil),
 		s.followerInboxes(ctx, &updated))
 	return &updated, nil

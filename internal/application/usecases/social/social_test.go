@@ -32,7 +32,8 @@ func TestToRemoteNoteVisibility(t *testing.T) {
 		`"to":["https://www.w3.org/ns/activitystreams#Public"]}`:                                          models.VisibilityPublic,
 		`"to":["https://r.example/u/b/followers"],"cc":["https://www.w3.org/ns/activitystreams#Public"]}`: models.VisibilityUnlisted,
 		`"to":["https://r.example/u/b/followers"]}`:                                                       models.VisibilityFollowers,
-		`"to":["https://me.example/users/ra"]}`:                                                           "",
+		`"to":["https://me.example/users/ra"]}`:                                                           models.VisibilityDirect,
+		`"to":[]}`:                                                                                        "",
 	}
 	for tail, want := range cases {
 		var doc noteDoc
@@ -75,5 +76,24 @@ func TestLocalUsername(t *testing.T) {
 		if _, ok := s.LocalUsername(bad); ok {
 			t.Errorf("%s should not be local", bad)
 		}
+	}
+}
+
+func TestExtractTags(t *testing.T) {
+	got := ExtractTags("Hello #Golang and #golang, #日本語 #123 see https://x.example/#frag a&#39;b #fedi_verse")
+	want := []string{"golang", "日本語", "fedi_verse"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestLinkTags(t *testing.T) {
+	s := NewService(Deps{HostDomain: "me.example"})
+	got := s.linkTags(NoteContentHTML("tag #Go and https://x.example/#anchor", nil))
+	if !strings.Contains(got, `<a href="https://me.example/tags/go" class="mention hashtag" rel="tag">#<span>Go</span></a>`) {
+		t.Fatalf("hashtag not linked: %s", got)
+	}
+	if strings.Contains(got, "tags/anchor") {
+		t.Fatalf("URL fragment linked as tag: %s", got)
 	}
 }

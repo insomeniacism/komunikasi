@@ -7,6 +7,14 @@ const (
 	VisibilityPublic    = "public"
 	VisibilityUnlisted  = "unlisted"
 	VisibilityFollowers = "followers"
+	VisibilityDirect    = "direct"
+)
+
+// Roles.
+const (
+	RoleUser      = "user"
+	RoleModerator = "moderator"
+	RoleAdmin     = "admin"
 )
 
 // Mention is an addressed account resolved when a post is written.

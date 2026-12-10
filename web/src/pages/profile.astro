@@ -20,16 +20,27 @@ import Icon from '../components/Icon.astro';
         <div class="profile-handle-row">
           <span id="profile-handle" class="profile-handle"></span>
           <span id="follows-you" class="vis-pill hidden">Follows you</span>
+          <span id="locked-badge" class="vis-pill hidden" title="Follow requests need approval">🔒 Locked</span>
         </div>
       </div>
       <div class="profile-buttons">
         <button id="follow-btn" type="button" class="btn-pill btn-sm hidden">Follow</button>
+        <a id="message-btn" class="btn-outline hidden" title="Send a direct message">Message</a>
         <a id="edit-profile" href="/settings/" class="btn-outline hidden">Edit profile</a>
         <a id="profile-original" class="btn-outline hidden" target="_blank" rel="noopener noreferrer nofollow">Original ↗</a>
         <button id="copy-handle" type="button" class="icon-btn" aria-label="Copy handle" title="Copy handle"><Icon name="link" /></button>
+        <details id="more-menu" class="menu hidden">
+          <summary class="icon-btn" aria-label="More actions" title="More">⋯</summary>
+          <div class="menu-list">
+            <button type="button" data-mod="mute">Mute</button>
+            <button type="button" data-mod="block">Block</button>
+            <button type="button" data-mod="report">Report</button>
+          </div>
+        </details>
       </div>
     </div>
     <p id="profile-bio" class="profile-bio hidden"></p>
+    <p id="blocked-note" class="profile-meta hidden">You blocked this account.</p>
     <div class="profile-meta">
       <span id="profile-joined"></span>
     </div>
@@ -65,7 +76,40 @@ import Icon from '../components/Icon.astro';
     followBtn.textContent = rel.following ? 'Following' : rel.requested ? 'Requested' : rel.followed_by ? 'Follow back' : 'Follow';
     followBtn.className = rel.following || rel.requested ? 'btn-outline btn-sm' : 'btn-pill btn-sm';
     followBtn.title = rel.following || rel.requested ? 'Click to unfollow' : '';
+    followBtn.classList.toggle('hidden', account.self || rel.blocking || rel.blocked_by);
+    const muteBtn = document.querySelector('[data-mod="mute"]');
+    const blockBtn = document.querySelector('[data-mod="block"]');
+    if (muteBtn) muteBtn.textContent = rel.muting ? 'Unmute' : 'Mute';
+    if (blockBtn) blockBtn.textContent = rel.blocking ? 'Unblock' : 'Block';
+    $('blocked-note').classList.toggle('hidden', !rel.blocking);
   }
+
+  document.querySelectorAll('[data-mod]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      $('more-menu').open = false;
+      const acctQ = encodeURIComponent(account.author.acct);
+      const rel = account.relationship;
+      try {
+        if (b.dataset.mod === 'report') {
+          const comment = prompt('Report @' + account.author.acct + ' to the moderators of this server. Reason (optional):');
+          if (comment === null) return;
+          await api('/api/v1/reports', { method: 'POST', body: { acct: account.author.acct, comment, statuses: [] } });
+          return toast('Report sent. Thank you.');
+        }
+        const on = b.dataset.mod === 'mute' ? rel.muting : rel.blocking;
+        if (!on && b.dataset.mod === 'block' && !confirm('Block @' + account.author.acct + '? This also removes follows between you.')) return;
+        const res = await api('/api/v1/' + (b.dataset.mod === 'mute' ? 'mutes' : 'blocks') + '?acct=' + acctQ, { method: on ? 'DELETE' : 'POST' });
+        setRelationship(res.relationship);
+        toast((on ? 'Un' : '') + (b.dataset.mod === 'mute' ? 'muted' : 'blocked'));
+        if (!on) {
+          account.statuses = [];
+          showTab('notes');
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    }),
+  );
 
   followBtn.addEventListener('click', async () => {
     if (!(await me)) return goLogin();
@@ -169,10 +213,15 @@ import Icon from '../components/Icon.astro';
         toast(handle);
       }
     };
+    $('locked-badge').classList.toggle('hidden', !account.locked);
     if (account.self) $('edit-profile').classList.remove('hidden');
     else {
       unmarkProfileNav();
-      followBtn.classList.remove('hidden');
+      if (viewer) {
+        $('more-menu').classList.remove('hidden');
+        $('message-btn').href = '/?compose=1&visibility=direct&to=' + encodeURIComponent(a.acct);
+        $('message-btn').classList.remove('hidden');
+      }
     }
     setRelationship(account.relationship);
     $('profile-card').classList.remove('hidden');

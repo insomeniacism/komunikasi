@@ -15,13 +15,27 @@ import Base from '../layouts/Base.astro';
       <label class="field-label" for="set-name">Display name</label>
       <input id="set-name" class="field-input" type="text" maxlength="64" autocomplete="nickname" />
       <label class="field-label" for="set-bio">Bio</label>
-      <textarea id="set-bio" class="field-input" rows="4" maxlength="500"></textarea>
+      <textarea id="set-bio" class="field-input" rows="4" maxlength="300"></textarea>
+      <label class="check-row">
+        <input id="set-locked" type="checkbox" />
+        <span><b>Lock account</b><br /><span class="muted">Approve new followers manually. Followers-only notes stay private.</span></span>
+      </label>
       <div class="settings-actions">
         <span class="muted">Changes are sent to your followers on other servers.</span>
         <button id="save-btn" type="submit" class="btn-pill btn-sm">Save</button>
       </div>
       <div id="set-msg" class="form-msg" role="status"></div>
     </form>
+
+    <div class="settings-form">
+      <h2 class="widget-title">Blocked accounts</h2>
+      <div id="block-list" class="mini-list"><span class="muted">Loading…</span></div>
+    </div>
+
+    <div class="settings-form">
+      <h2 class="widget-title">Muted accounts</h2>
+      <div id="mute-list" class="mini-list"><span class="muted">Loading…</span></div>
+    </div>
 
     <div class="settings-form">
       <h2 class="widget-title">Appearance</h2>
@@ -31,13 +45,43 @@ import Base from '../layouts/Base.astro';
 </Base>
 
 <script>
-  import { $, api, me, goLogin, toast } from '../scripts/app.js';
+  import { $, api, me, goLogin, toast, esc, profilePath } from '../scripts/app.js';
+
+  async function loadList(kind) {
+    const el = $(kind === 'blocks' ? 'block-list' : 'mute-list');
+    try {
+      const { items } = await api('/api/v1/' + kind);
+      if (!items.length) {
+        el.innerHTML = '<span class="muted">None.</span>';
+        return;
+      }
+      el.innerHTML = items
+        .map(
+          (p) =>
+            '<div class="mini-row"><a href="' + profilePath(p) + '">@' + esc(p.acct) + '</a>' +
+            '<button type="button" class="btn-outline btn-xs" data-undo="' + esc(p.acct) + '">' + (kind === 'blocks' ? 'Unblock' : 'Unmute') + '</button></div>',
+        )
+        .join('');
+      el.onclick = async (e) => {
+        const b = e.target.closest('[data-undo]');
+        if (!b) return;
+        await api('/api/v1/' + kind + '?acct=' + encodeURIComponent(b.dataset.undo), { method: 'DELETE' });
+        b.parentElement.remove();
+        if (!el.children.length) el.innerHTML = '<span class="muted">None.</span>';
+      };
+    } catch (err) {
+      el.textContent = err.message;
+    }
+  }
 
   const form = $('profile-form');
   me.then((u) => {
     if (!u) return goLogin();
     $('set-name').value = u.display_name || '';
     $('set-bio').value = u.bio || '';
+    $('set-locked').checked = !!u.locked;
+    loadList('blocks');
+    loadList('mutes');
   });
 
   form.addEventListener('submit', async (e) => {
@@ -49,7 +93,7 @@ import Base from '../layouts/Base.astro';
     try {
       const { user } = await api('/api/v1/auth/me', {
         method: 'PATCH',
-        body: { display_name: $('set-name').value, bio: $('set-bio').value },
+        body: { display_name: $('set-name').value, bio: $('set-bio').value, locked: $('set-locked').checked },
       });
       const display = $('rail-display');
       if (display) display.textContent = user.display_name || user.username;

@@ -21,6 +21,7 @@ const (
 	NotifyAnnounce = "announce"
 	NotifyMention  = "mention"
 	NotifyReply    = "reply"
+	NotifyRequest  = "follow_request"
 )
 
 // RemoteActor is a cached copy of an actor on another server.
@@ -37,6 +38,7 @@ type RemoteActor struct {
 	FollowersURL   string
 	PublicKeyPEM   string
 	KeyID          string
+	Locked         bool
 	UpdatedAt      time.Time
 }
 
@@ -68,6 +70,7 @@ type RemoteNote struct {
 	InReplyTo      string
 	Visibility     string
 	Published      time.Time
+	Tags           []string // hashtags (not persisted on the note itself)
 }
 
 // Author is the display form of a local or remote account.
@@ -138,4 +141,24 @@ type Relationship struct {
 	Followers    int    `json:"followers_count"`
 	FollowingCnt int    `json:"following_count"`
 	URI          string `json:"uri"`
+	Blocking     bool   `json:"blocking"`
+	BlockedBy    bool   `json:"blocked_by"`
+	Muting       bool   `json:"muting"`
+}
+
+// Report is a user complaint about an account (and optionally some statuses).
+type Report struct {
+	ID         int64      `json:"id"`
+	Reporter   string     `json:"reporter"`
+	Target     string     `json:"target"`
+	Statuses   []string   `json:"statuses"`
+	Comment    string     `json:"comment"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+}
+
+// TagCount is a hashtag with its usage count.
+type TagCount struct {
+	Tag   string `json:"tag"`
+	Count int    `json:"count"`
 }

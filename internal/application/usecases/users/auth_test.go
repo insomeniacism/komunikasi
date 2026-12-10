@@ -46,6 +46,13 @@ func (r *fakeUserRepo) FindByID(_ context.Context, id string) (*models.User, err
 
 func (r *fakeUserRepo) Count(_ context.Context) (int, error) { return len(r.byID), nil }
 
+func (r *fakeUserRepo) SetLocked(_ context.Context, id string, locked bool) error {
+	if u, ok := r.byID[id]; ok {
+		u.Locked = locked
+	}
+	return nil
+}
+
 func (r *fakeUserRepo) UpdateProfile(_ context.Context, id, displayName, bio string, _ time.Time) error {
 	if u, ok := r.byID[id]; ok {
 		u.DisplayName, u.Bio = displayName, bio
