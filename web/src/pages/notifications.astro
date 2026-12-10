@@ -1,0 +1,68 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Notifications — komunikasi" active="notifications">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <h1 class="feed-title grow">Notifications</h1>
+    </div>
+  </header>
+  <section id="notif-list" aria-live="polite">
+    <div class="empty-state">Loading…</div>
+  </section>
+  <button id="notif-more" type="button" class="load-more hidden">Load more</button>
+</Base>
+
+<script>
+  import { $, api, me, esc, goLogin, profilePath, statusPath, relTime, emptyState, richText, icon } from '../scripts/app.js';
+
+  const list = $('notif-list');
+  const more = $('notif-more');
+  const LABELS = {
+    follow: ['followed you', 'user'],
+    like: ['liked your note', 'like'],
+    announce: ['boosted your note', 'boost'],
+    mention: ['mentioned you', 'reply'],
+    reply: ['replied to your note', 'reply'],
+  };
+  let lastID = 0;
+
+  function row(n) {
+    const [label, ic] = LABELS[n.type] || [n.type, 'link'];
+    const who = '<a href="' + profilePath(n.actor) + '" class="post-author">' + esc(n.actor.display_name || n.actor.username) + '</a>';
+    const s = n.status;
+    const excerpt = s
+      ? '<a class="notif-excerpt" href="' + statusPath(s) + '">' + (s.content_warning ? 'CW: ' + esc(s.content_warning) : richText(s.content.slice(0, 280))) + '</a>'
+      : '<span class="account-handle">@' + esc(n.actor.acct) + '</span>';
+    return (
+      '<article class="notif-row' + (n.read ? '' : ' is-unread') + '">' +
+      '<span class="notif-icon notif-' + esc(n.type) + '">' + icon(ic) + '</span>' +
+      '<div class="notif-body"><div>' + who + ' <span class="muted">' + esc(label) + ' · ' + esc(relTime(n.created_at)) + '</span></div>' + excerpt + '</div></article>'
+    );
+  }
+
+  async function load(append) {
+    const { items } = await api('/api/v1/notifications' + (append && lastID ? '?before_id=' + lastID : ''));
+    if (!append && !items.length) return emptyState(list, 'No notifications yet.');
+    const html = items.map(row).join('');
+    if (append) list.insertAdjacentHTML('beforeend', html);
+    else list.innerHTML = html;
+    lastID = items.length ? items[items.length - 1].id : 0;
+    more.classList.toggle('hidden', items.length < 20);
+  }
+
+  more.addEventListener('click', () => load(true).catch((e) => emptyState(list, e.message)));
+
+  me.then(async (u) => {
+    if (!u) return goLogin();
+    try {
+      await load(false);
+    } catch (err) {
+      return emptyState(list, err.message);
+    }
+    api('/api/v1/notifications/read', { method: 'POST' })
+      .then(() => document.querySelectorAll('[data-unread]').forEach((b) => b.classList.add('hidden')))
+      .catch(() => {});
+  });
+</script>

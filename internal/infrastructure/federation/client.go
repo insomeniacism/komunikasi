@@ -2,11 +2,13 @@
 package federation
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -35,7 +37,9 @@ type Client struct {
 }
 
 // NewClient returns a fetcher that only talks HTTPS to public IP addresses.
-func NewClient(userAgent string) *Client {
+// devInsecure (local testing only) allows private addresses and self-signed TLS.
+func NewClient(userAgent string, devInsecure ...bool) *Client {
+	insecure := len(devInsecure) > 0 && devInsecure[0]
 	dialer := &net.Dialer{
 		Timeout: 5 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
@@ -43,7 +47,7 @@ func NewClient(userAgent string) *Client {
 			if err != nil {
 				return err
 			}
-			if ip := net.ParseIP(host); ip == nil || !isPublicIP(ip) {
+			if ip := net.ParseIP(host); ip == nil || (!insecure && !isPublicIP(ip)) {
 				return ErrBlockedAddress
 			}
 			return nil
@@ -55,6 +59,9 @@ func NewClient(userAgent string) *Client {
 		ResponseHeaderTimeout: 8 * time.Second,
 		MaxIdleConns:          10,
 		IdleConnTimeout:       60 * time.Second,
+	}
+	if insecure {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // dev-only flag
 	}
 	return &Client{
 		userAgent: userAgent,
@@ -129,38 +136,98 @@ func (c *Client) get(ctx context.Context, rawURL, accept string, signer *service
 }
 
 // SignRequest adds a draft-cavage HTTP Signature (rsa-sha256) over
-// (request-target), host and date, as expected by Mastodon-compatible servers.
+// (request-target), host and date — plus digest when the request has one —
+// as expected by Mastodon-compatible servers.
 func SignRequest(req *http.Request, signer *services.Signer) error {
-	block, _ := pem.Decode([]byte(signer.PrivateKeyPEM))
-	if block == nil {
-		return errors.New("federation: invalid private key PEM")
+	key, err := parsePrivateKey(signer.PrivateKeyPEM)
+	if err != nil {
+		return err
 	}
-	var key *rsa.PrivateKey
-	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-		key = k
-	} else if k, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
-		rk, ok := k.(*rsa.PrivateKey)
-		if !ok {
-			return errors.New("federation: private key is not RSA")
-		}
-		key = rk
-	} else {
-		return fmt.Errorf("federation: parse private key: %w", err)
-	}
-
 	if req.Header.Get("Date") == "" {
 		req.Header.Set("Date", time.Now().UTC().Format(http.TimeFormat))
 	}
-	target := strings.ToLower(req.Method) + " " + req.URL.RequestURI()
-	signingString := "(request-target): " + target + "\nhost: " + req.URL.Host + "\ndate: " + req.Header.Get("Date")
+	headers := []string{"(request-target)", "host", "date"}
+	if req.Header.Get("Digest") != "" {
+		headers = append(headers, "digest")
+	}
+	signingString := buildSigningString(req, headers)
 	digest := sha256.Sum256([]byte(signingString))
 	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Signature", fmt.Sprintf(
-		`keyId="%s",algorithm="rsa-sha256",headers="(request-target) host date",signature="%s"`,
-		signer.KeyID, base64.StdEncoding.EncodeToString(sig),
+		`keyId="%s",algorithm="rsa-sha256",headers="%s",signature="%s"`,
+		signer.KeyID, strings.Join(headers, " "), base64.StdEncoding.EncodeToString(sig),
 	))
 	return nil
+}
+
+func parsePrivateKey(pemStr string) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode([]byte(pemStr))
+	if block == nil {
+		return nil, errors.New("federation: invalid private key PEM")
+	}
+	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return k, nil
+	}
+	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("federation: parse private key: %w", err)
+	}
+	rk, ok := k.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("federation: private key is not RSA")
+	}
+	return rk, nil
+}
+
+func buildSigningString(req *http.Request, headers []string) string {
+	lines := make([]string, 0, len(headers))
+	for _, h := range headers {
+		switch h {
+		case "(request-target)":
+			lines = append(lines, "(request-target): "+strings.ToLower(req.Method)+" "+req.URL.RequestURI())
+		case "host":
+			host := req.Host
+			if host == "" {
+				host = req.URL.Host
+			}
+			lines = append(lines, "host: "+host)
+		default:
+			lines = append(lines, h+": "+strings.Join(req.Header.Values(h), ", "))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// PostActivity delivers an activity to an inbox. It returns the HTTP status
+// (0 on transport errors) so callers can decide whether to retry.
+func (c *Client) PostActivity(ctx context.Context, inbox string, body []byte, signer *services.Signer) (int, error) {
+	u, err := url.Parse(inbox)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return 0, fmt.Errorf("federation: invalid inbox %q", inbox)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	sum := sha256.Sum256(body)
+	req.Header.Set("Content-Type", "application/activity+json")
+	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("Date", time.Now().UTC().Format(http.TimeFormat))
+	req.Header.Set("Digest", "SHA-256="+base64.StdEncoding.EncodeToString(sum[:]))
+	if err := SignRequest(req, signer); err != nil {
+		return 0, err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return res.StatusCode, fmt.Errorf("federation: %s returned %d", u.Host, res.StatusCode)
+	}
+	return res.StatusCode, nil
 }

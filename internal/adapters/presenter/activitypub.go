@@ -2,11 +2,6 @@ package presenter
 
 import (
 	"fmt"
-	"html"
-	"strings"
-	"time"
-
-	"github.com/insomeniacism/komunikasi/internal/entities/models"
 )
 
 type WebFingerLink struct {
@@ -20,71 +15,6 @@ type WebFingerResponse struct {
 	Aliases []string        `json:"aliases"`
 	Links   []WebFingerLink `json:"links"`
 }
-
-type ActorPublicKey struct {
-	ID           string `json:"id"`
-	Owner        string `json:"owner"`
-	PublicKeyPem string `json:"publicKeyPem"`
-}
-
-type ActorDocument struct {
-	Context                   []string       `json:"@context"`
-	ID                        string         `json:"id"`
-	Type                      string         `json:"type"`
-	PreferredUsername         string         `json:"preferredUsername"`
-	Name                      string         `json:"name"`
-	Summary                   string         `json:"summary"`
-	URL                       string         `json:"url"`
-	Published                 string         `json:"published"`
-	ManuallyApprovesFollowers bool           `json:"manuallyApprovesFollowers"`
-	Inbox                     string         `json:"inbox"`
-	Outbox                    string         `json:"outbox"`
-	Followers                 string         `json:"followers"`
-	Following                 string         `json:"following"`
-	PublicKey                 ActorPublicKey `json:"publicKey"`
-}
-
-type NoteDocument struct {
-	Context      string   `json:"@context,omitempty"`
-	ID           string   `json:"id"`
-	Type         string   `json:"type"`
-	URL          string   `json:"url,omitempty"`
-	AttributedTo string   `json:"attributedTo"`
-	InReplyTo    string   `json:"inReplyTo,omitempty"`
-	Content      string   `json:"content"`
-	Published    string   `json:"published"`
-	To           []string `json:"to"`
-	CC           []string `json:"cc,omitempty"`
-}
-
-type CreateActivity struct {
-	ID        string       `json:"id"`
-	Type      string       `json:"type"`
-	Actor     string       `json:"actor"`
-	Published string       `json:"published"`
-	To        []string     `json:"to"`
-	CC        []string     `json:"cc,omitempty"`
-	Object    NoteDocument `json:"object"`
-}
-
-type OutboxCollection struct {
-	Context      string           `json:"@context"`
-	ID           string           `json:"id"`
-	Type         string           `json:"type"`
-	TotalItems   int              `json:"totalItems"`
-	OrderedItems []CreateActivity `json:"orderedItems"`
-}
-
-// EmptyCollection is used for followers/following until follow handling lands.
-type EmptyCollection struct {
-	Context      string `json:"@context"`
-	ID           string `json:"id"`
-	Type         string `json:"type"`
-	TotalItems   int    `json:"totalItems"`
-	OrderedItems []any  `json:"orderedItems"`
-}
-
-const asPublic = "https://www.w3.org/ns/activitystreams#Public"
 
 func actorURL(hostDomain, username string) string {
 	return fmt.Sprintf("https://%s/users/%s", hostDomain, username)
@@ -111,96 +41,6 @@ func BuildWebFinger(username, hostDomain, accountDomain string) WebFingerRespons
 				Href: actor,
 			},
 		},
-	}
-}
-
-func BuildActor(user *models.User, hostDomain string) ActorDocument {
-	actorID := actorURL(hostDomain, user.Username)
-	return ActorDocument{
-		Context: []string{
-			"https://www.w3.org/ns/activitystreams",
-			"https://w3id.org/security/v1",
-		},
-		ID:                actorID,
-		Type:              "Person",
-		PreferredUsername: user.Username,
-		Name:              user.DisplayName,
-		Summary:           fmt.Sprintf("<p>%s</p>", html.EscapeString(user.Bio)),
-		URL:               profileURL(hostDomain, user.Username),
-		Published:         user.CreatedAt.UTC().Format(time.RFC3339),
-		Inbox:             actorID + "/inbox",
-		Outbox:            actorID + "/outbox",
-		Followers:         actorID + "/followers",
-		Following:         actorID + "/following",
-		PublicKey: ActorPublicKey{
-			ID:           actorID + "#main-key",
-			Owner:        actorID,
-			PublicKeyPem: user.PublicKeyPEM,
-		},
-	}
-}
-
-func BuildNote(post *models.Post, hostDomain string, withContext bool) NoteDocument {
-	actorID := actorURL(hostDomain, post.AuthorUsername)
-	to := []string{asPublic}
-	cc := []string{actorID + "/followers"}
-	if post.Visibility == models.VisibilityUnlisted {
-		to = []string{actorID + "/followers"}
-		cc = []string{asPublic}
-	} else if post.Visibility == models.VisibilityFollowers {
-		to = []string{actorID + "/followers"}
-		cc = nil
-	}
-
-	doc := NoteDocument{
-		ID:           post.URI,
-		Type:         "Note",
-		URL:          post.URL,
-		AttributedTo: actorID,
-		Content:      fmt.Sprintf("<p>%s</p>", strings.ReplaceAll(html.EscapeString(post.Content), "\n", "<br>")),
-		Published:    post.CreatedAt.UTC().Format(time.RFC3339),
-		To:           to,
-		CC:           cc,
-	}
-	if post.ReplyToID != "" {
-		doc.InReplyTo = fmt.Sprintf("https://%s/notes/%s", hostDomain, post.ReplyToID)
-	}
-	if withContext {
-		doc.Context = "https://www.w3.org/ns/activitystreams"
-	}
-	return doc
-}
-
-func BuildOutbox(username, hostDomain string, items []*models.Post) OutboxCollection {
-	actor := actorURL(hostDomain, username)
-	activities := make([]CreateActivity, 0, len(items))
-	for _, p := range items {
-		note := BuildNote(p, hostDomain, false)
-		activities = append(activities, CreateActivity{
-			ID:        note.ID + "/activity",
-			Type:      "Create",
-			Actor:     actor,
-			Published: note.Published,
-			To:        note.To,
-			CC:        note.CC,
-			Object:    note,
-		})
-	}
-	return OutboxCollection{
-		Context:      "https://www.w3.org/ns/activitystreams",
-		ID:           actor + "/outbox",
-		Type:         "OrderedCollection",
-		TotalItems:   len(activities),
-		OrderedItems: activities,
-	}
-}
-
-func BuildEmptyCollection(id string) EmptyCollection {
-	return EmptyCollection{
-		Context:      "https://www.w3.org/ns/activitystreams",
-		ID:           id,
-		Type:         "OrderedCollection",
-		OrderedItems: []any{},
 	}
 }
 

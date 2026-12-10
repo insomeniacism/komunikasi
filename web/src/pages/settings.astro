@@ -1,0 +1,64 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Settings — komunikasi" active="settings">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <h1 class="feed-title grow">Settings</h1>
+    </div>
+  </header>
+
+  <section class="settings-page">
+    <form id="profile-form" class="settings-form">
+      <h2 class="widget-title">Profile</h2>
+      <label class="field-label" for="set-name">Display name</label>
+      <input id="set-name" class="field-input" type="text" maxlength="64" autocomplete="nickname" />
+      <label class="field-label" for="set-bio">Bio</label>
+      <textarea id="set-bio" class="field-input" rows="4" maxlength="500"></textarea>
+      <div class="settings-actions">
+        <span class="muted">Changes are sent to your followers on other servers.</span>
+        <button id="save-btn" type="submit" class="btn-pill btn-sm">Save</button>
+      </div>
+      <div id="set-msg" class="form-msg" role="status"></div>
+    </form>
+
+    <div class="settings-form">
+      <h2 class="widget-title">Appearance</h2>
+      <button type="button" class="btn-outline" data-theme-toggle>Toggle light / dark</button>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import { $, api, me, goLogin, toast } from '../scripts/app.js';
+
+  const form = $('profile-form');
+  me.then((u) => {
+    if (!u) return goLogin();
+    $('set-name').value = u.display_name || '';
+    $('set-bio').value = u.bio || '';
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('set-msg');
+    msg.textContent = '';
+    msg.className = 'form-msg';
+    $('save-btn').disabled = true;
+    try {
+      const { user } = await api('/api/v1/auth/me', {
+        method: 'PATCH',
+        body: { display_name: $('set-name').value, bio: $('set-bio').value },
+      });
+      const display = $('rail-display');
+      if (display) display.textContent = user.display_name || user.username;
+      toast('Profile saved');
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'form-msg is-err';
+    } finally {
+      $('save-btn').disabled = false;
+    }
+  });
+</script>

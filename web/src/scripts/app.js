@@ -62,73 +62,6 @@ export function relTime(iso) {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-export const profilePath = (u) => '/@' + encodeURIComponent(u);
-export const notePath = (p) => profilePath(p.author_username) + '/' + encodeURIComponent(p.id);
-
-const ICON_REPLY =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-const ICON_LINK =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
-
-function postHTML(p, large) {
-  const u = p.author_username;
-  const vis = p.visibility && p.visibility !== 'public' ? '<span class="vis-pill">' + esc(p.visibility) + '</span>' : '';
-  const reply = p.reply_to_id
-    ? '<a class="reply-tag" href="/notes/' + encodeURIComponent(p.reply_to_id) + '">Replying to a note</a>'
-    : '';
-  return (
-    '<article class="post-card' + (large ? ' is-large' : '') + '" data-id="' + esc(p.id) + '">' +
-    '<a class="avatar" href="' + profilePath(u) + '" style="background:' + colorFor(u) + '" aria-hidden="true" tabindex="-1">' +
-    esc((u || '?')[0].toUpperCase()) + '</a>' +
-    '<div class="post-main"><div class="post-head">' +
-    '<a class="post-author" href="' + profilePath(u) + '">' + esc(p.author_name || u) + '</a>' +
-    '<span class="post-handle">@' + esc(u) + '</span>' +
-    '<a class="post-time" href="' + notePath(p) + '" title="' + esc(new Date(p.created_at).toLocaleString()) + '">· ' +
-    esc(relTime(p.created_at)) + '</a>' + vis + '</div>' + reply +
-    '<p class="post-text">' + esc(p.content) + '</p>' +
-    '<div class="post-actions">' +
-    '<button type="button" class="action-btn" data-act="reply">' + ICON_REPLY + '<span>Reply</span></button>' +
-    '<button type="button" class="action-btn" data-act="copy">' + ICON_LINK + '<span>Copy link</span></button>' +
-    '</div></div></article>'
-  );
-}
-
-export function emptyState(container, text) {
-  container.innerHTML = '<div class="empty-state">' + esc(text) + '</div>';
-}
-
-/**
- * Render posts into container. onReply(post) is called for Reply clicks;
- * by default it opens the composer on the home page.
- */
-export function renderPosts(container, posts, { empty = 'No notes yet.', large = false, onReply } = {}) {
-  if (!posts || posts.length === 0) {
-    emptyState(container, empty);
-    return;
-  }
-  container.innerHTML = posts.map((p) => postHTML(p, large)).join('');
-  const byId = new Map(posts.map((p) => [p.id, p]));
-  container.onclick = async (e) => {
-    const btn = e.target.closest('[data-act]');
-    if (!btn) return;
-    const post = byId.get(btn.closest('.post-card')?.dataset.id);
-    if (!post) return;
-    if (btn.dataset.act === 'reply') {
-      if (!(await me)) return goLogin();
-      if (onReply) onReply(post);
-      else location.href = '/?reply=' + encodeURIComponent(post.id) + '&to=' + encodeURIComponent(post.author_username);
-    } else {
-      const url = location.origin + notePath(post);
-      try {
-        await navigator.clipboard.writeText(url);
-        toast('Link copied');
-      } catch (_) {
-        toast(url);
-      }
-    }
-  };
-}
-
 export function goLogin() {
   location.href = '/login/?next=' + encodeURIComponent(location.pathname + location.search);
 }
@@ -147,33 +80,163 @@ export function searchTarget(q) {
   return local ? '/@' + local[1] : null;
 }
 
+// ---- statuses ---------------------------------------------------------------
+
 const safeURL = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 
-/** Render public notes fetched from a remote server (read-only, links open the original). */
-export function renderRemotePosts(container, posts, account) {
-  if (!posts || posts.length === 0) {
-    emptyState(container, 'No public notes to show from ' + account.domain + '.');
+/** Profile path for an author: /@user (local) or /@user@domain (remote). */
+export const profilePath = (a) => '/@' + (a.acct || a.username).split('@').map(encodeURIComponent).join('@');
+
+/** In-app link to a status. */
+export const statusPath = (s) =>
+  s.local && s.id ? '/@' + encodeURIComponent(s.author.username) + '/' + encodeURIComponent(s.id) : '/notes/?uri=' + encodeURIComponent(s.uri);
+
+const ICONS = {
+  reply: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  boost: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  like: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+};
+export const icon = (name) =>
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  ICONS[name] + '</svg>';
+
+/** Escape text and turn http(s) URLs into links. */
+export function richText(text) {
+  return esc(text).replace(/https?:\/\/[^\s<>"']+/g, (u) => {
+    const raw = u.replace(/&amp;/g, '&');
+    return '<a href="' + esc(raw) + '" target="_blank" rel="nofollow noopener noreferrer">' + u + '</a>';
+  });
+}
+
+function count(n) {
+  return n > 0 ? '<span>' + n + '</span>' : '';
+}
+
+function statusHTML(s, { large = false, viewer = null } = {}) {
+  const a = s.author;
+  const own = viewer && a.local && a.username === viewer.username;
+  const vis = s.visibility !== 'public' ? '<span class="vis-pill">' + esc(s.visibility) + '</span>' : '';
+  const booster = s.boosted_by
+    ? '<a class="boost-tag" href="' + profilePath(s.boosted_by) + '">' + icon('boost') + esc(s.boosted_by.display_name || s.boosted_by.username) + ' boosted</a>'
+    : '';
+  const reply = s.in_reply_to ? '<a class="reply-tag" href="/notes/?uri=' + encodeURIComponent(s.in_reply_to) + '">Replying to a note</a>' : '';
+  const text = '<p class="post-text">' + richText(s.content) + '</p>';
+  const body = s.content_warning ? '<details class="cw"><summary>' + esc(s.content_warning) + '</summary>' + text + '</details>' : text;
+  const canBoost = s.visibility !== 'followers';
+  return (
+    '<article class="post-card' + (large ? ' is-large' : '') + '" data-uri="' + esc(s.uri) + '">' +
+    booster +
+    '<div class="post-row"><a class="avatar" href="' + profilePath(a) + '" style="background:' + colorFor(a.acct) + '" aria-hidden="true" tabindex="-1">' +
+    esc((a.username || '?')[0].toUpperCase()) + '</a>' +
+    '<div class="post-main"><div class="post-head">' +
+    '<a class="post-author" href="' + profilePath(a) + '">' + esc(a.display_name || a.username) + '</a>' +
+    '<span class="post-handle">@' + esc(a.acct) + '</span>' +
+    '<a class="post-time" href="' + statusPath(s) + '" title="' + esc(new Date(s.created_at).toLocaleString()) + '">· ' + esc(relTime(s.created_at)) + '</a>' +
+    vis + '</div>' + reply + body +
+    '<div class="post-actions">' +
+    '<button type="button" class="action-btn" data-act="reply" aria-label="Reply">' + icon('reply') + count(s.replies) + '</button>' +
+    '<button type="button" class="action-btn act-boost' + (s.boosted ? ' is-on' : '') + '" data-act="boost" aria-label="Boost" aria-pressed="' + s.boosted + '"' + (canBoost ? '' : ' disabled') + '>' + icon('boost') + count(s.boosts) + '</button>' +
+    '<button type="button" class="action-btn act-like' + (s.liked ? ' is-on' : '') + '" data-act="like" aria-label="Like" aria-pressed="' + s.liked + '">' + icon('like') + count(s.likes) + '</button>' +
+    '<button type="button" class="action-btn" data-act="copy" aria-label="Copy link">' + icon('link') + '</button>' +
+    (own ? '<button type="button" class="action-btn act-delete" data-act="delete" aria-label="Delete">' + icon('trash') + '</button>' : '') +
+    (!s.local && safeURL(s.url) ? '<a class="action-btn" href="' + esc(safeURL(s.url)) + '" target="_blank" rel="noopener noreferrer nofollow" title="Open original">↗</a>' : '') +
+    '</div></div></div></article>'
+  );
+}
+
+export function emptyState(container, text) {
+  container.innerHTML = '<div class="empty-state">' + esc(text) + '</div>';
+}
+
+/**
+ * Render statuses and wire their actions. Options:
+ *  empty, large, append, onReply(status) — default opens the composer on home.
+ */
+export async function renderStatuses(container, statuses, opts = {}) {
+  const viewer = await me;
+  if (!opts.append && (!statuses || statuses.length === 0)) {
+    emptyState(container, opts.empty || 'Nothing here yet.');
     return;
   }
-  const name = esc(account.display_name || account.username);
-  const letter = esc((account.username || '?')[0].toUpperCase());
-  container.innerHTML = posts
-    .map((p) => {
-      const href = safeURL(p.url);
-      const time = p.created_at ? relTime(p.created_at) : '';
-      const timeHTML = href
-        ? '<a class="post-time" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer nofollow" title="' +
-          esc(p.created_at ? new Date(p.created_at).toLocaleString() : '') + '">· ' + esc(time) + '</a>'
-        : '<span class="post-time">· ' + esc(time) + '</span>';
-      const body = p.content_warning
-        ? '<details class="cw"><summary>' + esc(p.content_warning) + '</summary><p class="post-text">' + esc(p.content) + '</p></details>'
-        : '<p class="post-text">' + esc(p.content) + '</p>';
-      return (
-        '<article class="post-card"><div class="avatar" style="background:' + colorFor(account.acct) + '" aria-hidden="true">' +
-        letter + '</div><div class="post-main"><div class="post-head"><span class="post-author">' + name + '</span>' +
-        '<span class="post-handle">@' + esc(account.acct) + '</span>' + timeHTML + '</div>' +
-        (p.is_reply ? '<span class="reply-tag">Reply</span>' : '') + body + '</div></article>'
-      );
-    })
-    .join('');
+  const html = statuses.map((s) => statusHTML(s, { large: opts.large, viewer })).join('');
+  if (opts.append) container.insertAdjacentHTML('beforeend', html);
+  else container.innerHTML = html;
+
+  const byURI = container._statuses || new Map();
+  statuses.forEach((s) => byURI.set(s.uri, s));
+  container._statuses = byURI;
+  container.onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const card = btn.closest('.post-card');
+    const s = byURI.get(card?.dataset.uri);
+    if (!s) return;
+    const act = btn.dataset.act;
+    if (act === 'copy') {
+      const url = s.local ? location.origin + statusPath(s) : s.url;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast('Link copied');
+      } catch (_) {
+        toast(url);
+      }
+      return;
+    }
+    if (!(await me)) return goLogin();
+    if (act === 'reply') {
+      if (opts.onReply) opts.onReply(s);
+      else location.href = '/?reply=' + encodeURIComponent(s.uri) + '&to=' + encodeURIComponent(s.author.acct);
+      return;
+    }
+    if (act === 'delete') {
+      if (!confirm('Delete this note?')) return;
+      try {
+        await api('/api/v1/posts/' + encodeURIComponent(s.id), { method: 'DELETE' });
+        card.remove();
+        toast('Note deleted');
+      } catch (err) {
+        toast(err.message);
+      }
+      return;
+    }
+    const on = act === 'like' ? s.liked : s.boosted;
+    btn.disabled = true;
+    try {
+      const { status } = await api('/api/v1/statuses/' + act + '?uri=' + encodeURIComponent(s.uri), { method: on ? 'DELETE' : 'POST' });
+      Object.assign(s, { liked: status.liked, boosted: status.boosted, likes: status.likes, boosts: status.boosts });
+      const fresh = document.createElement('div');
+      fresh.innerHTML = statusHTML(s, { large: opts.large, viewer: await me });
+      card.replaceWith(fresh.firstChild);
+    } catch (err) {
+      toast(err.message);
+      btn.disabled = false;
+    }
+  };
+}
+
+/** "Load more" button that calls loadPage(before) until it returns no items. */
+export function pager(container, loadPage) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'load-more';
+  btn.textContent = 'Load more';
+  container.after(btn);
+  let last = null;
+  const set = (items) => {
+    last = items && items.length ? items[items.length - 1] : null;
+    btn.classList.toggle('hidden', !last || items.length < 20);
+  };
+  btn.onclick = async () => {
+    if (!last) return;
+    btn.disabled = true;
+    try {
+      set(await loadPage(last));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  return { set, reset: () => btn.classList.add('hidden') };
 }

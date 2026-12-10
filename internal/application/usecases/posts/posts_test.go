@@ -39,6 +39,25 @@ func (r *fakePostRepo) ListPublic(_ context.Context, limit int) ([]*models.Post,
 
 func (r *fakePostRepo) Count(_ context.Context) (int, error) { return len(r.items), nil }
 
+func (r *fakePostRepo) FindByURI(_ context.Context, uri string) (*models.Post, error) {
+	for _, p := range r.items {
+		if p.URI == uri {
+			return p, nil
+		}
+	}
+	return nil, domerrors.ErrNotFound
+}
+
+func (r *fakePostRepo) Delete(_ context.Context, id string) error {
+	for i, p := range r.items {
+		if p.ID == id {
+			r.items = append(r.items[:i], r.items[i+1:]...)
+			return nil
+		}
+	}
+	return nil
+}
+
 func (r *fakePostRepo) ListByUserID(_ context.Context, userID string, listedOnly bool, limit int) ([]*models.Post, error) {
 	var out []*models.Post
 	for _, p := range r.items {

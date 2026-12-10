@@ -47,8 +47,28 @@ me.then(async (user) => {
   if (handleEl) handleEl.textContent = handleEl.title = handle;
   document.querySelectorAll('[data-auth="guest"]').forEach((el) => el.classList.add('hidden'));
   document.querySelectorAll('[data-auth="user"]').forEach((el) => el.classList.remove('hidden'));
-  document.querySelectorAll('[data-profile-link]').forEach((el) => (el.href = profilePath(user.username)));
+  document.querySelectorAll('[data-profile-link]').forEach((el) => (el.href = profilePath(user)));
+  pollUnread();
 });
+
+// Unread notification badge; polls lightly and pauses while the tab is hidden.
+async function pollUnread() {
+  const badges = document.querySelectorAll('[data-unread]');
+  if (!badges.length) return;
+  const tick = async () => {
+    if (document.hidden) return;
+    try {
+      const { unread } = await api('/api/v1/notifications/unread');
+      badges.forEach((b) => {
+        b.textContent = unread > 99 ? '99+' : String(unread);
+        b.classList.toggle('hidden', !unread);
+      });
+    } catch (_) {}
+  };
+  tick();
+  setInterval(tick, 60000);
+  document.addEventListener('visibilitychange', tick);
+}
 
 $('rail-logout')?.addEventListener('click', async () => {
   try {

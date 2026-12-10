@@ -5,7 +5,7 @@ import Icon from '../components/Icon.astro';
 interface Props {
   title?: string;
   description?: string;
-  active?: 'home' | 'search' | 'profile';
+  active?: 'home' | 'search' | 'profile' | 'notifications' | 'settings';
   simple?: boolean;
 }
 
@@ -55,9 +55,18 @@ const {
                 <Icon name="search" class="rail-icon" />
                 <span>Search</span>
               </a>
+              <a href="/notifications/" data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'notifications' }]}>
+                <Icon name="bell" class="rail-icon" />
+                <span>Notifications</span>
+                <span class="nav-badge hidden" data-unread></span>
+              </a>
               <a href="/login/" data-profile-link data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'profile' }]}>
                 <Icon name="user" class="rail-icon" />
                 <span>Profile</span>
+              </a>
+              <a href="/settings/" data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'settings' }]}>
+                <Icon name="settings" class="rail-icon" />
+                <span>Settings</span>
               </a>
               <button type="button" class="rail-item" data-theme-toggle>
                 <Icon name="sun" class="rail-icon" />
@@ -119,10 +128,15 @@ const {
             <Icon name="pen" />
             <span>Note</span>
           </button>
-          <button type="button" class="mobile-nav-btn" data-theme-toggle>
+          <button type="button" class="mobile-nav-btn" data-theme-toggle data-auth="guest">
             <Icon name="sun" />
             <span>Theme</span>
           </button>
+          <a href="/notifications/" data-auth="user" class:list={['mobile-nav-btn hidden', { 'is-active': active === 'notifications' }]}>
+            <Icon name="bell" />
+            <span>Alerts</span>
+            <span class="nav-badge hidden" data-unread></span>
+          </a>
           <a href="/login/" class="mobile-nav-btn" data-auth="guest">
             <Icon name="user" />
             <span>Sign in</span>

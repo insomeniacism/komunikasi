@@ -37,3 +37,9 @@ type RemoteFetcher interface {
 	// GetJSON fetches rawURL with the given Accept header and decodes the body into out.
 	GetJSON(ctx context.Context, rawURL, accept string, signer *Signer, out any) error
 }
+
+// ActivityDeliverer POSTs signed activities to remote inboxes.
+type ActivityDeliverer interface {
+	// PostActivity returns the HTTP status (0 on transport error).
+	PostActivity(ctx context.Context, inbox string, body []byte, signer *Signer) (int, error)
+}

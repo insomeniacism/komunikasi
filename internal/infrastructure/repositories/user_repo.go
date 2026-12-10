@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
 	"github.com/insomeniacism/komunikasi/internal/entities/models"
@@ -42,6 +43,11 @@ func (r *MariaUserRepository) Count(ctx context.Context) (int, error) {
 	var n int
 	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n)
 	return n, err
+}
+
+func (r *MariaUserRepository) UpdateProfile(ctx context.Context, id, displayName, bio string, updatedAt time.Time) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE users SET display_name = ?, bio = ?, updated_at = ? WHERE id = ?`, displayName, bio, updatedAt, id)
+	return err
 }
 
 func scanUser(row *sql.Row) (*models.User, error) {

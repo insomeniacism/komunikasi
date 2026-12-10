@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/posts"
+	"github.com/insomeniacism/komunikasi/internal/application/usecases/social"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/users"
 )
 
@@ -30,7 +31,7 @@ func TestRouterHealthzAndMetrics(t *testing.T) {
 		Health:      NewHealthController(okHealthChecker{}),
 		Auth:        authCtrl,
 		Posts:       NewPostController(postUC, authUC, authCtrl),
-		ActivityPub: NewActivityPubController(authUC, postUC, logger, "komunikasi.insm.web.id", "komunikasi.insm.web.id", "test"),
+		ActivityPub: NewActivityPubController(authUC, postUC, social.NewService(social.Deps{HostDomain: "komunikasi.insm.web.id"}), logger, "komunikasi.insm.web.id", "komunikasi.insm.web.id", "test"),
 		Logger:      logger,
 	})
 

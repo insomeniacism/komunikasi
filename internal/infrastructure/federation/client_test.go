@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rsa"
@@ -65,5 +66,36 @@ func TestClientRefusesPrivateAndPlainHTTP(t *testing.T) {
 	}
 	if !isPublicIP(net.ParseIP("1.1.1.1")) {
 		t.Errorf("1.1.1.1 should be public")
+	}
+}
+
+func TestSignedPostVerifiesAndRejectsTampering(t *testing.T) {
+	pubPEM, privPEM, err := security.NewRSAKeyGenerator().GenerateRSAKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"Follow"}`)
+	req := httptest.NewRequest(http.MethodPost, "https://node.example/users/a/inbox", bytes.NewReader(body))
+	sum := sha256.Sum256(body)
+	req.Header.Set("Digest", "SHA-256="+base64.StdEncoding.EncodeToString(sum[:]))
+	if err := SignRequest(req, &services.Signer{KeyID: "https://remote.example/users/b#main-key", PrivateKeyPEM: privPEM}); err != nil {
+		t.Fatal(err)
+	}
+	sig, err := ParseSignature(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sig.KeyID != "https://remote.example/users/b#main-key" {
+		t.Fatalf("keyId = %q", sig.KeyID)
+	}
+	if err := VerifyRequest(req, body, sig, pubPEM); err != nil {
+		t.Fatalf("valid request rejected: %v", err)
+	}
+	if err := VerifyRequest(req, []byte(`{"type":"Delete"}`), sig, pubPEM); err == nil {
+		t.Fatal("tampered body accepted")
+	}
+	otherPub, _, _ := security.NewRSAKeyGenerator().GenerateRSAKeyPair()
+	if err := VerifyRequest(req, body, sig, otherPub); err == nil {
+		t.Fatal("wrong key accepted")
 	}
 }

@@ -1,5 +1,5 @@
 ---
-// Served by the Go server for /@{username}/{id} and /notes/{id}.
+// Served by the Go server for /@{username}/{id} and /notes/?uri=… (any status).
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 ---
@@ -8,20 +8,24 @@ import Icon from '../components/Icon.astro';
   <header class="feed-header">
     <div class="feed-header-top">
       <a href="/" id="note-back" class="icon-btn" aria-label="Back"><Icon name="back" /></a>
-      <h1 class="feed-title grow">Note</h1>
+      <h1 class="feed-title grow">Thread</h1>
     </div>
   </header>
 
+  <section id="note-ancestors" class="thread-ancestors"></section>
   <section id="note-view" aria-live="polite">
     <div class="empty-state">Loading…</div>
   </section>
+  <section id="note-replies" class="thread-replies"></section>
 </Base>
 
 <script>
-  import { $, api, renderPosts, emptyState } from '../scripts/app.js';
+  import { $, api, renderStatuses, emptyState } from '../scripts/app.js';
 
   const view = $('note-view');
+  const uri = new URLSearchParams(location.search).get('uri');
   const id = decodeURIComponent(location.pathname.replace(/\/$/, '').split('/').pop() || '');
+  const query = uri ? 'uri=' + encodeURIComponent(uri) : 'id=' + encodeURIComponent(id);
 
   if (history.length > 1 && document.referrer.startsWith(location.origin)) {
     $('note-back').addEventListener('click', (e) => {
@@ -30,10 +34,14 @@ import Icon from '../components/Icon.astro';
     });
   }
 
-  api('/api/v1/posts/' + encodeURIComponent(id))
-    .then(({ post }) => {
-      document.title = (post.author_name || post.author_username) + ': "' + post.content.slice(0, 60) + '" — komunikasi';
-      renderPosts(view, [post], { large: true });
+  api('/api/v1/statuses?' + query)
+    .then(async (t) => {
+      const s = t.status;
+      document.title = (s.author.display_name || s.author.username) + ': "' + s.content.slice(0, 60) + '" — komunikasi';
+      if (t.ancestors?.length) await renderStatuses($('note-ancestors'), t.ancestors);
+      await renderStatuses(view, [s], { large: true });
+      if (t.descendants?.length) await renderStatuses($('note-replies'), t.descendants);
+      view.scrollIntoView({ block: 'start' });
     })
     .catch((err) => emptyState(view, err.status === 404 ? 'This note does not exist or is not visible.' : err.message));
 </script>

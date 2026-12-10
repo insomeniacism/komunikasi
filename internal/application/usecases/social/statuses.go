@@ -1,0 +1,499 @@
+package social
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/insomeniacism/komunikasi/internal/application/repositories"
+	"github.com/insomeniacism/komunikasi/internal/application/services"
+	"github.com/insomeniacism/komunikasi/internal/application/usecases/federation"
+	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
+	"github.com/insomeniacism/komunikasi/internal/entities/models"
+)
+
+const (
+	defaultPage = 30
+	maxPage     = 60
+	maxMentions = 10
+)
+
+func pageSize(limit int) int {
+	if limit <= 0 || limit > maxPage {
+		return defaultPage
+	}
+	return limit
+}
+
+func beforeOrNow(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now().UTC().Add(time.Minute)
+	}
+	return t
+}
+
+func (s *Service) viewerURI(viewer *models.User) string {
+	if viewer == nil {
+		return ""
+	}
+	return s.ActorURI(viewer.Username)
+}
+
+// canView applies visibility rules for viewer (nil = anonymous).
+func (s *Service) canView(ctx context.Context, viewer *models.User, st *models.Status) bool {
+	if st.Visibility != models.VisibilityFollowers {
+		return true
+	}
+	if viewer == nil {
+		return false
+	}
+	me := s.ActorURI(viewer.Username)
+	return st.Author.URI == me || s.isFollowing(ctx, me, st.Author.URI)
+}
+
+// hydrate turns timeline entries into visible statuses, preserving order.
+func (s *Service) hydrate(ctx context.Context, viewer *models.User, entries []repositories.TimelineEntry) ([]*models.Status, error) {
+	uris := make([]string, 0, len(entries))
+	var boosters []string
+	for _, e := range entries {
+		uris = append(uris, e.URI)
+		if e.BoostedBy != "" {
+			boosters = append(boosters, e.BoostedBy)
+		}
+	}
+	byURI, err := s.Statuses.ByURIs(ctx, uris, s.viewerURI(viewer))
+	if err != nil {
+		return nil, err
+	}
+	authors, err := s.Statuses.Authors(ctx, boosters)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*models.Status, 0, len(entries))
+	for _, e := range entries {
+		base, ok := byURI[e.URI]
+		if !ok || !s.canView(ctx, viewer, base) {
+			continue
+		}
+		st := *base
+		st.SortAt = e.SortAt
+		if e.BoostedBy != "" {
+			if st.Visibility == models.VisibilityFollowers {
+				continue // only public/unlisted posts can be boosted
+			}
+			a := authors[e.BoostedBy]
+			st.BoostedBy = &a
+		}
+		out = append(out, &st)
+	}
+	return out, nil
+}
+
+func (s *Service) HomeTimeline(ctx context.Context, viewer *models.User, before time.Time, limit int) ([]*models.Status, error) {
+	entries, err := s.Statuses.Home(ctx, s.ActorURI(viewer.Username), beforeOrNow(before), pageSize(limit))
+	if err != nil {
+		return nil, err
+	}
+	return s.hydrate(ctx, viewer, entries)
+}
+
+func (s *Service) PublicTimeline(ctx context.Context, viewer *models.User, localOnly bool, before time.Time, limit int) ([]*models.Status, error) {
+	entries, err := s.Statuses.Public(ctx, localOnly, beforeOrNow(before), pageSize(limit))
+	if err != nil {
+		return nil, err
+	}
+	return s.hydrate(ctx, viewer, entries)
+}
+
+// Status returns one status (fetching a remote one on demand) if visible.
+func (s *Service) Status(ctx context.Context, viewer *models.User, uri string) (*models.Status, error) {
+	if err := s.ensureNote(ctx, viewer, uri); err != nil {
+		return nil, err
+	}
+	list, err := s.hydrate(ctx, viewer, []repositories.TimelineEntry{{URI: uri}})
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, domerrors.ErrNotFound
+	}
+	return list[0], nil
+}
+
+// StatusByID resolves a local post id.
+func (s *Service) StatusByID(ctx context.Context, viewer *models.User, id string) (*models.Status, error) {
+	p, err := s.Posts.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.Status(ctx, viewer, p.URI)
+}
+
+// Thread is a status with its ancestors (oldest first) and replies.
+type Thread struct {
+	Ancestors   []*models.Status `json:"ancestors"`
+	Status      *models.Status   `json:"status"`
+	Descendants []*models.Status `json:"descendants"`
+}
+
+func (s *Service) Context(ctx context.Context, viewer *models.User, uri string) (*Thread, error) {
+	st, err := s.Status(ctx, viewer, uri)
+	if err != nil {
+		return nil, err
+	}
+	th := &Thread{Status: st, Ancestors: []*models.Status{}, Descendants: []*models.Status{}}
+
+	parent := st.InReplyTo
+	for depth := 0; parent != "" && depth < 15; depth++ {
+		p, err := s.Status(ctx, viewer, parent)
+		if err != nil {
+			break
+		}
+		th.Ancestors = append([]*models.Status{p}, th.Ancestors...)
+		parent = p.InReplyTo
+	}
+
+	// Breadth-first replies, three levels deep.
+	level := []string{st.URI}
+	for depth := 0; depth < 3 && len(level) > 0 && len(th.Descendants) < 60; depth++ {
+		var next []repositories.TimelineEntry
+		for _, u := range level {
+			replies, err := s.Statuses.Replies(ctx, u, 40)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range replies {
+				next = append(next, repositories.TimelineEntry{URI: r})
+			}
+		}
+		list, err := s.hydrate(ctx, viewer, next)
+		if err != nil {
+			return nil, err
+		}
+		level = level[:0]
+		for _, r := range list {
+			th.Descendants = append(th.Descendants, r)
+			level = append(level, r.URI)
+		}
+	}
+	return th, nil
+}
+
+// ---- remote notes ----------------------------------------------------------
+
+type noteDoc struct {
+	ID           string          `json:"id"`
+	Type         string          `json:"type"`
+	AttributedTo json.RawMessage `json:"attributedTo"`
+	URL          json.RawMessage `json:"url"`
+	Content      string          `json:"content"`
+	Summary      string          `json:"summary"`
+	Published    string          `json:"published"`
+	InReplyTo    json.RawMessage `json:"inReplyTo"`
+	To           json.RawMessage `json:"to"`
+	CC           json.RawMessage `json:"cc"`
+	Tag          json.RawMessage `json:"tag"`
+}
+
+var noteTypes = map[string]bool{"Note": true, "Article": true, "Question": true, "Page": true}
+
+// stringList decodes a JSON string or array of strings.
+func stringList(raw json.RawMessage) []string {
+	var one string
+	if json.Unmarshal(raw, &one) == nil && one != "" {
+		return []string{one}
+	}
+	var many []string
+	_ = json.Unmarshal(raw, &many)
+	return many
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v || (v == asPublic && (x == "as:Public" || x == "Public")) {
+			return true
+		}
+	}
+	return false
+}
+
+// toRemoteNote validates a note document; it returns nil for unsupported or direct notes.
+func (n *noteDoc) toRemoteNote() (*models.RemoteNote, []string) {
+	if n.ID == "" || !noteTypes[n.Type] {
+		return nil, nil
+	}
+	author := federation.FirstURL(n.AttributedTo, "")
+	if author == "" || hostOf(author) != hostOf(n.ID) {
+		return nil, nil
+	}
+	to, cc := stringList(n.To), stringList(n.CC)
+	visibility := ""
+	switch {
+	case contains(to, asPublic):
+		visibility = models.VisibilityPublic
+	case contains(cc, asPublic):
+		visibility = models.VisibilityUnlisted
+	default:
+		for _, a := range append(to, cc...) {
+			if strings.HasSuffix(a, "/followers") || strings.Contains(a, "/followers") {
+				visibility = models.VisibilityFollowers
+			}
+		}
+	}
+	if visibility == "" {
+		return nil, nil // direct messages are not supported yet
+	}
+	note := &models.RemoteNote{
+		URI:            n.ID,
+		Actor:          author,
+		URL:            federation.FirstURL(n.URL, n.ID),
+		Content:        federation.HTMLToText(n.Content),
+		ContentWarning: truncate(strings.TrimSpace(n.Summary), 500),
+		InReplyTo:      federation.FirstURL(n.InReplyTo, ""),
+		Visibility:     visibility,
+		Published:      time.Now().UTC(),
+	}
+	if t, err := time.Parse(time.RFC3339, n.Published); err == nil {
+		note.Published = t.UTC()
+	}
+	// Mentioned actors (for notifications).
+	var tags []struct {
+		Type string `json:"type"`
+		Href string `json:"href"`
+	}
+	_ = json.Unmarshal(n.Tag, &tags)
+	var mentions []string
+	for _, t := range tags {
+		if t.Type == "Mention" && t.Href != "" {
+			mentions = append(mentions, t.Href)
+		}
+	}
+	return note, append(mentions, append(to, cc...)...)
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// ensureNote makes sure uri exists locally, fetching a remote note if needed.
+func (s *Service) ensureNote(ctx context.Context, viewer *models.User, uri string) error {
+	if s.isLocalURI(uri) {
+		_, err := s.Posts.FindByURI(ctx, uri)
+		return err
+	}
+	if _, err := s.Notes.Find(ctx, uri); err == nil {
+		return nil
+	}
+	if !strings.HasPrefix(uri, "https://") {
+		return domerrors.ErrNotFound
+	}
+	var doc noteDoc
+	if err := s.Fetcher.GetJSON(ctx, uri, acceptAS, s.signer(viewer), &doc); err != nil {
+		return fmt.Errorf("%w: could not fetch note", domerrors.ErrNotFound)
+	}
+	note, _ := doc.toRemoteNote()
+	if note == nil || note.URI != uri && hostOf(note.URI) != hostOf(uri) {
+		return fmt.Errorf("%w: unsupported object", domerrors.ErrNotFound)
+	}
+	if _, err := s.ResolveActor(ctx, note.Actor, s.signer(viewer), false); err != nil {
+		return err
+	}
+	return s.Notes.Upsert(ctx, note)
+}
+
+// ---- interactions ----------------------------------------------------------
+
+// statusAuthorInbox returns the remote author's inbox, or "" for local posts.
+func (s *Service) statusAuthorInbox(ctx context.Context, viewer *models.User, st *models.Status) string {
+	if st.Local {
+		return ""
+	}
+	return s.inboxOf(ctx, st.Author.URI, viewer)
+}
+
+func (s *Service) notifyLocalAuthor(ctx context.Context, st *models.Status, actor, typ string) {
+	if !st.Local || st.Author.URI == actor {
+		return
+	}
+	if u, err := s.localUser(ctx, st.Author.URI); err == nil {
+		s.notify(ctx, u.ID, typ, actor, st.URI)
+	}
+}
+
+func (s *Service) Like(ctx context.Context, viewer *models.User, uri string) (*models.Status, error) {
+	st, err := s.Status(ctx, viewer, uri)
+	if err != nil {
+		return nil, err
+	}
+	me := s.ActorURI(viewer.Username)
+	if !st.Liked {
+		activity := s.wrap(viewer.Username, "Like", st.URI, []string{st.Author.URI}, nil)
+		if err := s.Interactions.Add(ctx, models.InteractionLike, me, st.URI, activity["id"].(string)); err != nil {
+			return nil, err
+		}
+		s.deliver(ctx, viewer, activity, []string{s.statusAuthorInbox(ctx, viewer, st)})
+		s.notifyLocalAuthor(ctx, st, me, models.NotifyLike)
+	}
+	return s.Status(ctx, viewer, uri)
+}
+
+func (s *Service) Unlike(ctx context.Context, viewer *models.User, uri string) (*models.Status, error) {
+	return s.undoInteraction(ctx, viewer, uri, models.InteractionLike, "Like")
+}
+
+func (s *Service) Boost(ctx context.Context, viewer *models.User, uri string) (*models.Status, error) {
+	st, err := s.Status(ctx, viewer, uri)
+	if err != nil {
+		return nil, err
+	}
+	if st.Visibility == models.VisibilityFollowers {
+		return nil, fmt.Errorf("%w: followers-only posts cannot be boosted", domerrors.ErrValidation)
+	}
+	me := s.ActorURI(viewer.Username)
+	if !st.Boosted {
+		activity := s.wrap(viewer.Username, "Announce", st.URI,
+			[]string{asPublic}, []string{st.Author.URI, s.followersURI(viewer.Username)})
+		if err := s.Interactions.Add(ctx, models.InteractionAnnounce, me, st.URI, activity["id"].(string)); err != nil {
+			return nil, err
+		}
+		s.deliver(ctx, viewer, activity, append(s.followerInboxes(ctx, viewer), s.statusAuthorInbox(ctx, viewer, st)))
+		s.notifyLocalAuthor(ctx, st, me, models.NotifyAnnounce)
+	}
+	return s.Status(ctx, viewer, uri)
+}
+
+func (s *Service) Unboost(ctx context.Context, viewer *models.User, uri string) (*models.Status, error) {
+	return s.undoInteraction(ctx, viewer, uri, models.InteractionAnnounce, "Announce")
+}
+
+func (s *Service) undoInteraction(ctx context.Context, viewer *models.User, uri, typ, asType string) (*models.Status, error) {
+	me := s.ActorURI(viewer.Username)
+	activityID, err := s.Interactions.Find(ctx, typ, me, uri)
+	if errors.Is(err, domerrors.ErrNotFound) {
+		return s.Status(ctx, viewer, uri)
+	} else if err != nil {
+		return nil, err
+	}
+	if err := s.Interactions.Remove(ctx, typ, me, uri); err != nil {
+		return nil, err
+	}
+	st, err := s.Status(ctx, viewer, uri)
+	if err != nil {
+		return nil, err
+	}
+	inner := Activity{"id": activityID, "type": asType, "actor": me, "object": uri}
+	inboxes := []string{s.statusAuthorInbox(ctx, viewer, st)}
+	if typ == models.InteractionAnnounce {
+		inboxes = append(inboxes, s.followerInboxes(ctx, viewer)...)
+	}
+	s.deliver(ctx, viewer, s.wrap(viewer.Username, "Undo", inner, []string{asPublic}, nil), inboxes)
+	return st, nil
+}
+
+// ---- publishing hooks (called by the posts use case) -----------------------
+
+var mentionRe = regexp.MustCompile(`(?:^|[\s(])@([A-Za-z0-9_][A-Za-z0-9_.\-]*)(?:@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*(?::\d{1,5})?))?`)
+
+// ResolveMentions finds @user and @user@domain in content and resolves them.
+func (s *Service) ResolveMentions(ctx context.Context, author *models.User, content string) []models.Mention {
+	var out []models.Mention
+	seen := make(map[string]bool)
+	for _, m := range mentionRe.FindAllStringSubmatch(content, -1) {
+		if len(out) >= maxMentions {
+			break
+		}
+		user, domain := strings.TrimRight(m[1], ".-"), strings.TrimRight(strings.ToLower(m[2]), ".-")
+		if domain != "" && !strings.ContainsAny(domain, ".:") {
+			continue // "@user@localhost"-style text is not a fediverse handle
+		}
+		key := strings.ToLower(user + "@" + domain)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if domain == "" || s.isLocalDomain(domain) {
+			u, err := s.Users.FindByUsername(ctx, strings.ToLower(user))
+			if err != nil {
+				continue
+			}
+			out = append(out, models.Mention{
+				Acct: u.Username, URI: s.ActorURI(u.Username),
+				URL: "https://" + s.HostDomain + "/@" + u.Username, Local: s.AccountDomain,
+			})
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		a, err := s.ResolveAcct(rctx, user, domain, s.signer(author))
+		cancel()
+		if err != nil {
+			continue
+		}
+		out = append(out, models.Mention{Acct: a.Acct(), URI: a.ID, URL: a.URL})
+	}
+	return out
+}
+
+// Published federates a new local post and notifies local mentions/replies.
+func (s *Service) Published(ctx context.Context, author *models.User, p *models.Post) {
+	me := s.ActorURI(author.Username)
+	note := s.NoteObject(p)
+	activity := s.wrap(author.Username, "Create", note, note["to"].([]string), note["cc"].([]string))
+
+	inboxes := s.followerInboxes(ctx, author)
+	notified := map[string]bool{me: true}
+	for _, m := range p.Mentions {
+		if u, err := s.localUser(ctx, m.URI); err == nil {
+			if !notified[m.URI] {
+				s.notify(ctx, u.ID, models.NotifyMention, me, p.URI)
+				notified[m.URI] = true
+			}
+			continue
+		}
+		inboxes = append(inboxes, s.inboxOf(ctx, m.URI, author))
+	}
+	if p.InReplyTo != "" {
+		if parent, err := s.Status(ctx, author, p.InReplyTo); err == nil {
+			if parent.Local {
+				if u, err := s.localUser(ctx, parent.Author.URI); err == nil && !notified[parent.Author.URI] {
+					s.notify(ctx, u.ID, models.NotifyReply, me, p.URI)
+				}
+			} else {
+				inboxes = append(inboxes, s.inboxOf(ctx, parent.Author.URI, author))
+			}
+		}
+	}
+	s.deliver(ctx, author, activity, inboxes)
+}
+
+// Deleted federates the removal of a local post.
+func (s *Service) Deleted(ctx context.Context, author *models.User, p *models.Post) {
+	_ = s.Deps.Notifications.DeleteFor(ctx, "", p.URI)
+	tombstone := Activity{"id": p.URI, "type": "Tombstone"}
+	activity := s.wrap(author.Username, "Delete", tombstone, []string{asPublic}, nil)
+	inboxes := s.followerInboxes(ctx, author)
+	for _, m := range p.Mentions {
+		inboxes = append(inboxes, s.inboxOf(ctx, m.URI, author))
+	}
+	s.deliver(ctx, author, activity, inboxes)
+}
+
+// signerFor picks a local user to sign fetches on behalf of a remote actor's followers.
+func (s *Service) signerFor(ctx context.Context, remoteActor string) *services.Signer {
+	locals, err := s.Follows.LocalFollowers(ctx, remoteActor, s.localPrefix())
+	if err != nil || len(locals) == 0 {
+		return nil
+	}
+	u, err := s.localUser(ctx, locals[0])
+	if err != nil {
+		return nil
+	}
+	return s.signer(u)
+}

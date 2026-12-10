@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
@@ -22,15 +23,20 @@ func (r *MariaPostRepository) Create(ctx context.Context, p *models.Post) error 
 	if p.ReplyToID != "" {
 		replyTo = sql.NullString{String: p.ReplyToID, Valid: true}
 	}
-	const q = `INSERT INTO posts (id, user_id, content, uri, url, visibility, reply_to_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	_, err := r.db.ExecContext(ctx, q,
-		p.ID, p.UserID, p.Content, p.URI, p.URL, p.Visibility, replyTo, p.CreatedAt, p.UpdatedAt,
+	mentions, err := json.Marshal(p.Mentions)
+	if err != nil {
+		return err
+	}
+	const q = `INSERT INTO posts (id, user_id, content, uri, url, visibility, reply_to_id, content_warning, in_reply_to, mentions, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	_, err = r.db.ExecContext(ctx, q,
+		p.ID, p.UserID, p.Content, p.URI, p.URL, p.Visibility, replyTo, p.ContentWarning, p.InReplyTo, string(mentions), p.CreatedAt, p.UpdatedAt,
 	)
 	return err
 }
 
-const postSelect = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id, p.created_at, p.updated_at
+const postSelect = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id,
+	p.content_warning, p.in_reply_to, p.mentions, p.created_at, p.updated_at
 	FROM posts p
 	JOIN users u ON u.id = p.user_id `
 
@@ -51,6 +57,19 @@ func (r *MariaPostRepository) ListByUserID(ctx context.Context, userID string, l
 		return r.queryPostList(ctx, postSelect+`WHERE p.user_id = ? AND p.visibility IN ('public', 'unlisted') ORDER BY p.created_at DESC LIMIT ?`, userID, limit)
 	}
 	return r.queryPostList(ctx, postSelect+`WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT ?`, userID, limit)
+}
+
+func (r *MariaPostRepository) FindByURI(ctx context.Context, uri string) (*models.Post, error) {
+	p, err := scanPost(r.db.QueryRowContext(ctx, postSelect+`WHERE p.uri = ? LIMIT 1`, uri))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domerrors.ErrNotFound
+	}
+	return p, err
+}
+
+func (r *MariaPostRepository) Delete(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM posts WHERE id = ?`, id)
+	return err
 }
 
 func (r *MariaPostRepository) Count(ctx context.Context) (int, error) {
@@ -83,14 +102,18 @@ type rowScanner interface {
 
 func scanPost(row rowScanner) (*models.Post, error) {
 	var p models.Post
-	var replyTo sql.NullString
+	var replyTo, mentions sql.NullString
 	err := row.Scan(
 		&p.ID, &p.UserID, &p.AuthorUsername, &p.AuthorName, &p.Content,
-		&p.URI, &p.URL, &p.Visibility, &replyTo, &p.CreatedAt, &p.UpdatedAt,
+		&p.URI, &p.URL, &p.Visibility, &replyTo, &p.ContentWarning, &p.InReplyTo, &mentions,
+		&p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 	p.ReplyToID = replyTo.String
+	if mentions.Valid && mentions.String != "" && mentions.String != "null" {
+		_ = json.Unmarshal([]byte(mentions.String), &p.Mentions)
+	}
 	return &p, nil
 }

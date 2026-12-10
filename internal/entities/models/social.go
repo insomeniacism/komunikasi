@@ -1,0 +1,141 @@
+package models
+
+import "time"
+
+// Follow states.
+const (
+	FollowPending  = "pending"
+	FollowAccepted = "accepted"
+)
+
+// Interaction types (stored by ActivityPub activity name).
+const (
+	InteractionLike     = "like"
+	InteractionAnnounce = "announce"
+)
+
+// Notification types.
+const (
+	NotifyFollow   = "follow"
+	NotifyLike     = "like"
+	NotifyAnnounce = "announce"
+	NotifyMention  = "mention"
+	NotifyReply    = "reply"
+)
+
+// RemoteActor is a cached copy of an actor on another server.
+type RemoteActor struct {
+	ID             string // actor URI
+	Username       string
+	Domain         string
+	DisplayName    string
+	Bio            string
+	URL            string
+	InboxURL       string
+	SharedInboxURL string
+	OutboxURL      string
+	FollowersURL   string
+	PublicKeyPEM   string
+	KeyID          string
+	UpdatedAt      time.Time
+}
+
+func (a *RemoteActor) Acct() string { return a.Username + "@" + a.Domain }
+
+// DeliveryInbox prefers the shared inbox so one request reaches many users.
+func (a *RemoteActor) DeliveryInbox() string {
+	if a.SharedInboxURL != "" {
+		return a.SharedInboxURL
+	}
+	return a.InboxURL
+}
+
+type Follow struct {
+	Follower   string
+	Followee   string
+	Status     string
+	ActivityID string
+	CreatedAt  time.Time
+}
+
+// RemoteNote is a note received from (or fetched on) another server.
+type RemoteNote struct {
+	URI            string
+	Actor          string
+	URL            string
+	Content        string
+	ContentWarning string
+	InReplyTo      string
+	Visibility     string
+	Published      time.Time
+}
+
+// Author is the display form of a local or remote account.
+type Author struct {
+	URI         string `json:"uri"`
+	Username    string `json:"username"`
+	Acct        string `json:"acct"` // "user" for local, "user@domain" for remote
+	DisplayName string `json:"display_name"`
+	Local       bool   `json:"local"`
+	URL         string `json:"url,omitempty"` // original profile page (remote)
+}
+
+// Status is the unified read model for local posts and remote notes.
+type Status struct {
+	ID             string    `json:"id,omitempty"` // local post id
+	URI            string    `json:"uri"`
+	URL            string    `json:"url"`
+	Local          bool      `json:"local"`
+	Author         Author    `json:"author"`
+	Content        string    `json:"content"`
+	ContentWarning string    `json:"content_warning,omitempty"`
+	Visibility     string    `json:"visibility"`
+	InReplyTo      string    `json:"in_reply_to,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	Likes          int       `json:"likes"`
+	Boosts         int       `json:"boosts"`
+	Replies        int       `json:"replies"`
+	Liked          bool      `json:"liked"`
+	Boosted        bool      `json:"boosted"`
+	BoostedBy      *Author   `json:"boosted_by,omitempty"`
+	SortAt         time.Time `json:"sort_at"`
+}
+
+type Notification struct {
+	ID        int64     `json:"id"`
+	Type      string    `json:"type"`
+	Actor     Author    `json:"actor"`
+	Status    *Status   `json:"status,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Read      bool      `json:"read"`
+}
+
+// RawNotification is what repositories store; it is hydrated for display.
+type RawNotification struct {
+	ID        int64
+	UserID    string
+	Type      string
+	Actor     string
+	Object    string
+	CreatedAt time.Time
+	Read      bool
+}
+
+// Delivery is a queued outgoing activity for one inbox.
+type Delivery struct {
+	ID       int64
+	Inbox    string
+	UserID   string
+	Payload  []byte
+	Attempts int
+}
+
+// Relationship between the viewer and another account.
+type Relationship struct {
+	Following    bool   `json:"following"`
+	Requested    bool   `json:"requested"`
+	FollowedBy   bool   `json:"followed_by"`
+	Followers    int    `json:"followers_count"`
+	FollowingCnt int    `json:"following_count"`
+	URI          string `json:"uri"`
+}

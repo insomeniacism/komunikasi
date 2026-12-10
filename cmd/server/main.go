@@ -12,8 +12,8 @@ import (
 	"time"
 
 	httpadapter "github.com/insomeniacism/komunikasi/internal/adapters/http"
-	"github.com/insomeniacism/komunikasi/internal/application/usecases/federation"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/posts"
+	"github.com/insomeniacism/komunikasi/internal/application/usecases/social"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/users"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/cache"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/config"
@@ -36,6 +36,7 @@ func (h *healthAdapter) PingCache(ctx context.Context) error { return h.cache.Pi
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
 	cfg := config.Load()
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -66,8 +67,33 @@ func main() {
 	authUC := users.NewAuthUseCases(userRepo, sessionRepo, hasher, keyGen, cfg.AllowRegistration)
 	postUC := posts.NewPostUseCases(postRepo, redisCache, cfg.AppDomain)
 
-	fetcher := fedclient.NewClient("komunikasi/" + version + " (+https://" + cfg.AppDomain + "/)")
-	lookupUC := federation.NewLookupUseCases(fetcher, redisCache, cfg.AppDomain, cfg.AppAccountDomain)
+	if cfg.FederationDevInsecure {
+		if cfg.AppEnv == "production" {
+			logger.Error("FEDERATION_DEV_INSECURE must not be enabled in production")
+			os.Exit(1)
+		}
+		logger.Warn("federation_dev_insecure_enabled")
+	}
+	fedClient := fedclient.NewClient("komunikasi/"+version+" (+https://"+cfg.AppDomain+"/)", cfg.FederationDevInsecure)
+	socialSvc := social.NewService(social.Deps{
+		Users:         userRepo,
+		Posts:         postRepo,
+		Actors:        repositories.NewMariaRemoteActorRepository(sqlDB),
+		Follows:       repositories.NewMariaFollowRepository(sqlDB),
+		Notes:         repositories.NewMariaRemoteNoteRepository(sqlDB),
+		Interactions:  repositories.NewMariaInteractionRepository(sqlDB),
+		Notifications: repositories.NewMariaNotificationRepository(sqlDB),
+		Deliveries:    repositories.NewMariaDeliveryRepository(sqlDB),
+		Statuses:      repositories.NewMariaStatusRepository(sqlDB, "https://"+cfg.AppDomain+"/users/"),
+		Fetcher:       fedClient,
+		Deliverer:     fedClient,
+		Cache:         redisCache,
+		Logger:        logger,
+		HostDomain:    cfg.AppDomain,
+		AccountDomain: cfg.AppAccountDomain,
+	})
+	postUC.SetPublisher(socialSvc)
+	go socialSvc.RunDeliveries(rootCtx)
 
 	isProd := cfg.AppEnv == "production"
 	authCtrl := httpadapter.NewAuthController(authUC, isProd)
@@ -75,9 +101,9 @@ func main() {
 		Health:      httpadapter.NewHealthController(&healthAdapter{sqlDB: sqlDB, cache: redisCache}),
 		Auth:        authCtrl,
 		Posts:       httpadapter.NewPostController(postUC, authUC, authCtrl),
-		ActivityPub: httpadapter.NewActivityPubController(authUC, postUC, logger, cfg.AppDomain, cfg.AppAccountDomain, version),
+		ActivityPub: httpadapter.NewActivityPubController(authUC, postUC, socialSvc, logger, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Instance:    httpadapter.NewInstanceController(authUC, cfg.AppDomain, cfg.AppAccountDomain, version),
-		Lookup:      httpadapter.NewLookupController(lookupUC, authCtrl, cfg.AppDomain),
+		Social:      httpadapter.NewSocialController(socialSvc, authCtrl),
 		Logger:      logger,
 		WebDistDir:  cfg.WebDistDir,
 	})

@@ -100,6 +100,7 @@ func writeError(w http.ResponseWriter, err error) {
 
 	msg := err.Error()
 	if status == http.StatusInternalServerError {
+		slog.Error("internal_error", "error", err)
 		msg = "internal server error"
 	}
 	writeJSON(w, status, map[string]string{"error": msg})

@@ -12,8 +12,9 @@ import Icon from '../components/Icon.astro';
       </button>
     </div>
     <div class="feed-tabs" role="tablist">
-      <button id="tab-public" type="button" class="feed-tab is-active" role="tab" aria-selected="true">Public</button>
-      <button id="tab-mine" type="button" class="feed-tab" role="tab" aria-selected="false">My notes</button>
+      <button type="button" class="feed-tab hidden" role="tab" data-tab="home" data-auth="user">Following</button>
+      <button type="button" class="feed-tab" role="tab" data-tab="local">Local</button>
+      <button type="button" class="feed-tab" role="tab" data-tab="federated">Federated</button>
     </div>
   </header>
 
@@ -24,6 +25,7 @@ import Icon from '../components/Icon.astro';
         <span id="reply-label">Replying</span>
         <button id="reply-cancel" type="button" class="btn-outline btn-xs">Cancel</button>
       </div>
+      <input id="post-cw" class="cw-input hidden" type="text" maxlength="200" placeholder="Content warning" aria-label="Content warning" />
       <label for="post-content" class="sr-only">Note content</label>
       <textarea id="post-content" class="composer-textarea" maxlength="500" required placeholder="What's happening?"></textarea>
       <div class="composer-footer">
@@ -33,16 +35,17 @@ import Icon from '../components/Icon.astro';
             <option value="unlisted">Unlisted</option>
             <option value="followers">Followers only</option>
           </select>
+          <button id="cw-toggle" type="button" class="btn-outline btn-xs" aria-pressed="false" title="Add content warning">CW</button>
           <span id="char-count" class="char-count">0 / 500</span>
         </div>
         <button id="publish-btn" class="btn-pill" type="submit">Post</button>
       </div>
-      <div id="compose-msg" class="form-msg" role="alert"></div>
+      <div id="compose-msg" class="form-msg is-err" role="alert"></div>
     </form>
   </section>
 
   <section id="guest-banner" class="guest-banner hidden">
-    <p>You're viewing the public timeline. Sign in to post and reply.</p>
+    <p>You're viewing public notes. Sign in to post, follow and reply.</p>
     <a href="/login/" class="btn-pill btn-sm">Sign in</a>
   </section>
 
@@ -52,39 +55,52 @@ import Icon from '../components/Icon.astro';
 
   <div slot="aside" class="search-box">
     <Icon name="search" class="search-icon" />
-    <input id="feed-search" class="search-input" type="search" placeholder="Filter notes · Enter @user@domain" aria-label="Filter timeline" />
+    <input id="feed-search" class="search-input" type="search" placeholder="Search @user@domain" aria-label="Search accounts" />
   </div>
 </Base>
 
 <script>
-  import { $, api, me, avatar, renderPosts, emptyState, toast, parseAcct, searchTarget } from '../scripts/app.js';
+  import { $, api, me, avatar, renderStatuses, emptyState, toast, pager, searchTarget } from '../scripts/app.js';
 
   const box = $('composer-box');
   const form = $('compose-form');
   const content = $('post-content');
+  const cw = $('post-cw');
   const charCount = $('char-count');
   const msg = $('compose-msg');
   const publish = $('publish-btn');
   const list = $('timeline-list');
-  const search = $('feed-search');
-  const tabs = { public: $('tab-public'), mine: $('tab-mine') };
+  const tabs = [...document.querySelectorAll('[data-tab]')];
   const params = new URLSearchParams(location.search);
+  const TAB_KEY = 'komunikasi_tab';
 
-  let activeTab = 'public';
-  let replyToId = '';
-  let posts = [];
+  let activeTab = 'local';
+  let replyTo = '';
   let user = null;
 
-  function setReply(id, username) {
-    replyToId = id;
-    $('reply-label').textContent = 'Replying to @' + username;
+  const endpoints = {
+    home: '/api/v1/timelines/home',
+    local: '/api/v1/timelines/public?local=1',
+    federated: '/api/v1/timelines/public?local=0',
+  };
+  const empties = {
+    home: 'Your timeline is empty. Follow people (search @user@domain) to fill it.',
+    local: 'No notes on this server yet. Be the first!',
+    federated: 'No notes from other servers yet. Follow someone to start federating.',
+  };
+
+  function setReply(uri, acct) {
+    replyTo = uri;
+    $('reply-label').textContent = 'Replying to @' + acct;
     $('reply-banner').classList.remove('hidden');
+    if (!content.value.trim() && acct && !acct.startsWith('note')) content.value = '@' + acct + ' ';
+    updateCount();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(() => content.focus(), 150);
   }
 
   function clearReply() {
-    replyToId = '';
+    replyTo = '';
     $('reply-banner').classList.add('hidden');
   }
 
@@ -94,30 +110,19 @@ import Icon from '../components/Icon.astro';
     charCount.className = 'char-count' + (len >= 500 ? ' is-over' : len >= 440 ? ' is-warn' : '');
   }
 
-  function render() {
-    const q = (search?.value || '').trim().toLowerCase().replace(/^@/, '');
-    const shown = q
-      ? posts.filter((p) =>
-          [p.content, p.author_username, p.author_name].some((v) => (v || '').toLowerCase().includes(q)),
-        )
-      : posts;
-    renderPosts(list, shown, {
-      empty: q ? 'No notes match "' + q + '".' : activeTab === 'mine' ? "You haven't posted yet." : 'No notes yet. Be the first!',
-      onReply: (p) => setReply(p.id, p.author_username),
-    });
-  }
+  const page = pager(list, async (last) => {
+    const sep = endpoints[activeTab].includes('?') ? '&' : '?';
+    const { items } = await api(endpoints[activeTab] + sep + 'before=' + encodeURIComponent(last.sort_at));
+    await renderStatuses(list, items, { append: true, onReply: (s) => setReply(s.uri, s.author.acct) });
+    return items;
+  });
 
   async function load() {
-    if (activeTab === 'mine') user = await me;
-    if (activeTab === 'mine' && !user) {
-      emptyState(list, 'Sign in to see your notes.');
-      return;
-    }
-    const url =
-      activeTab === 'mine' ? '/api/v1/users/' + encodeURIComponent(user.username) + '/posts' : '/api/v1/timeline';
+    page.reset();
     try {
-      posts = (await api(url)).items || [];
-      render();
+      const { items } = await api(endpoints[activeTab]);
+      await renderStatuses(list, items, { empty: empties[activeTab], onReply: (s) => setReply(s.uri, s.author.acct) });
+      page.set(items);
     } catch (err) {
       emptyState(list, 'Could not load notes: ' + err.message);
     }
@@ -125,25 +130,33 @@ import Icon from '../components/Icon.astro';
 
   function switchTab(next) {
     activeTab = next;
-    for (const [name, el] of Object.entries(tabs)) {
-      el.classList.toggle('is-active', name === next);
-      el.setAttribute('aria-selected', String(name === next));
+    try {
+      localStorage.setItem(TAB_KEY, next);
+    } catch (_) {}
+    for (const t of tabs) {
+      t.classList.toggle('is-active', t.dataset.tab === next);
+      t.setAttribute('aria-selected', String(t.dataset.tab === next));
     }
     load();
   }
 
-  tabs.public.addEventListener('click', () => switchTab('public'));
-  tabs.mine.addEventListener('click', () => switchTab('mine'));
+  tabs.forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
   $('refresh-btn').addEventListener('click', load);
   $('reply-cancel').addEventListener('click', clearReply);
-  search?.addEventListener('input', render);
-  // Enter on a full handle (@user@domain) opens that account.
-  search?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && parseAcct(search.value)) location.href = searchTarget(search.value);
+  $('cw-toggle').addEventListener('click', () => {
+    const on = cw.classList.toggle('hidden') === false;
+    $('cw-toggle').setAttribute('aria-pressed', String(on));
+    $('cw-toggle').classList.toggle('is-on', on);
+    if (on) cw.focus();
+    else cw.value = '';
   });
   content.addEventListener('input', updateCount);
   content.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') form.requestSubmit();
+  });
+  $('feed-search')?.addEventListener('keydown', (e) => {
+    const target = e.key === 'Enter' && searchTarget(e.target.value);
+    if (target) location.href = target;
   });
 
   form.addEventListener('submit', async (e) => {
@@ -153,15 +166,21 @@ import Icon from '../components/Icon.astro';
     try {
       await api('/api/v1/posts', {
         method: 'POST',
-        body: { content: content.value, visibility: $('post-visibility').value, reply_to_id: replyToId },
+        body: {
+          content: content.value,
+          visibility: $('post-visibility').value,
+          in_reply_to: replyTo,
+          content_warning: cw.value,
+        },
       });
       content.value = '';
+      cw.value = '';
       updateCount();
       clearReply();
       toast('Note published');
-      await load();
+      if (activeTab === 'federated') switchTab(user ? 'home' : 'local');
+      else await load();
     } catch (err) {
-      msg.className = 'form-msg is-err';
       msg.textContent = err.message;
     } finally {
       publish.disabled = false;
@@ -170,17 +189,21 @@ import Icon from '../components/Icon.astro';
 
   me.then((u) => {
     user = u;
+    let saved = null;
+    try {
+      saved = localStorage.getItem(TAB_KEY);
+    } catch (_) {}
     if (!u) {
       $('guest-banner').classList.remove('hidden');
+      switchTab(saved === 'federated' ? 'federated' : 'local');
       return;
     }
     box.classList.remove('hidden');
     avatar($('composer-avatar'), u.username);
+    switchTab(saved && endpoints[saved] ? saved : 'home');
     const reply = params.get('reply');
     if (reply) setReply(reply, params.get('to') || 'note');
     else if (params.has('compose')) content.focus();
     if (reply || params.has('compose')) history.replaceState(null, '', '/');
   });
-
-  load();
 </script>

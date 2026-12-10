@@ -15,21 +15,29 @@ import Icon from '../components/Icon.astro';
   <section id="profile-card" class="profile-card hidden">
     <div id="profile-avatar" class="avatar avatar-lg">?</div>
     <div class="profile-head">
-      <div>
+      <div class="profile-names">
         <h2 id="profile-name" class="profile-name"></h2>
-        <div id="profile-handle" class="profile-handle"></div>
+        <div class="profile-handle-row">
+          <span id="profile-handle" class="profile-handle"></span>
+          <span id="follows-you" class="vis-pill hidden">Follows you</span>
+        </div>
       </div>
       <div class="profile-buttons">
-        <a id="profile-original" class="btn-outline hidden" target="_blank" rel="noopener noreferrer nofollow">Open original</a>
-        <button id="copy-handle" type="button" class="btn-outline">Copy handle</button>
-        <button id="profile-logout" type="button" class="btn-outline hidden">Log out</button>
+        <button id="follow-btn" type="button" class="btn-pill btn-sm hidden">Follow</button>
+        <a id="edit-profile" href="/settings/" class="btn-outline hidden">Edit profile</a>
+        <a id="profile-original" class="btn-outline hidden" target="_blank" rel="noopener noreferrer nofollow">Original ↗</a>
+        <button id="copy-handle" type="button" class="icon-btn" aria-label="Copy handle" title="Copy handle"><Icon name="link" /></button>
       </div>
     </div>
     <p id="profile-bio" class="profile-bio hidden"></p>
-    <div id="profile-joined" class="profile-meta"></div>
-    <p id="profile-remote-note" class="profile-meta hidden">
-      Remote account — showing recent public notes fetched from its server.
-    </p>
+    <div class="profile-meta">
+      <span id="profile-joined"></span>
+    </div>
+    <div class="profile-tabs feed-tabs" role="tablist">
+      <button type="button" class="feed-tab is-active" data-ptab="notes">Notes</button>
+      <button type="button" class="feed-tab" data-ptab="following"><b id="count-following">0</b> Following</button>
+      <button type="button" class="feed-tab" data-ptab="followers"><b id="count-followers">0</b> Followers</button>
+    </div>
   </section>
 
   <section id="profile-posts" aria-label="Notes" aria-live="polite">
@@ -38,27 +46,120 @@ import Icon from '../components/Icon.astro';
 </Base>
 
 <script>
-  import {
-    $, api, me, instance, avatar, renderPosts, renderRemotePosts, emptyState, toast, parseAcct, goLogin,
-  } from '../scripts/app.js';
+  import { $, api, me, instance, avatar, renderStatuses, emptyState, toast, goLogin, esc, colorFor, profilePath, pager } from '../scripts/app.js';
 
   const list = $('profile-posts');
-  const slug = decodeURIComponent(location.pathname.split('/')[1] || '').replace(/^@/, '');
-  const remote = parseAcct(slug);
+  const acct = decodeURIComponent(location.pathname.split('/')[1] || '').replace(/^@/, '');
+  const followBtn = $('follow-btn');
+  let account = null;
+  let tab = 'notes';
 
-  function fillCard(name, handle, bio, createdAt, colorKey) {
+  // "Profile" in the nav means *my* profile; don't highlight it for others.
+  const unmarkProfileNav = () => document.querySelectorAll('[data-profile-link]').forEach((el) => el.classList.remove('is-active'));
+
+  function setRelationship(rel) {
+    account.relationship = rel;
+    $('count-followers').textContent = rel.followers_count;
+    $('count-following').textContent = rel.following_count;
+    $('follows-you').classList.toggle('hidden', !rel.followed_by);
+    followBtn.textContent = rel.following ? 'Following' : rel.requested ? 'Requested' : rel.followed_by ? 'Follow back' : 'Follow';
+    followBtn.className = rel.following || rel.requested ? 'btn-outline btn-sm' : 'btn-pill btn-sm';
+    followBtn.title = rel.following || rel.requested ? 'Click to unfollow' : '';
+  }
+
+  followBtn.addEventListener('click', async () => {
+    if (!(await me)) return goLogin();
+    const rel = account.relationship;
+    const undo = rel.following || rel.requested;
+    if (undo && !confirm('Unfollow @' + account.author.acct + '?')) return;
+    followBtn.disabled = true;
+    try {
+      const res = await api('/api/v1/follows?acct=' + encodeURIComponent(account.author.acct), { method: undo ? 'DELETE' : 'POST' });
+      setRelationship(res.relationship);
+      if (res.relationship.requested) toast('Follow request sent');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      followBtn.disabled = false;
+    }
+  });
+
+  function renderPeople(people, emptyText) {
+    if (!people.length) return emptyState(list, emptyText);
+    list.innerHTML = people
+      .map(
+        (p) =>
+          '<a class="person-row" href="' + profilePath(p) + '">' +
+          '<span class="avatar avatar-sm" style="background:' + colorFor(p.acct) + '">' + esc((p.username || '?')[0].toUpperCase()) + '</span>' +
+          '<span class="person-names"><span class="account-display">' + esc(p.display_name || p.username) + '</span>' +
+          '<span class="account-handle">@' + esc(p.acct) + '</span></span></a>',
+      )
+      .join('');
+  }
+
+  const page = pager(list, async (last) => {
+    const res = await api('/api/v1/accounts/lookup?acct=' + encodeURIComponent(acct) + '&before=' + encodeURIComponent(last.sort_at));
+    await renderStatuses(list, res.statuses, { append: true });
+    return res.statuses;
+  });
+
+  async function showTab(next) {
+    tab = next;
+    document.querySelectorAll('[data-ptab]').forEach((b) => b.classList.toggle('is-active', b.dataset.ptab === next));
+    page.reset();
+    if (next === 'notes') {
+      list.onclick = null;
+      await renderStatuses(list, account.statuses, { empty: account.author.local ? 'No notes yet.' : 'No public notes fetched from this account yet.' });
+      page.set(account.statuses);
+      return;
+    }
+    list.onclick = null;
+    list.innerHTML = '<div class="empty-state">Loading…</div>';
+    try {
+      const { items } = await api('/api/v1/accounts/' + next + '?acct=' + encodeURIComponent(account.author.acct));
+      const remoteNote = account.author.local ? '' : ' (only accounts known to this server are listed)';
+      renderPeople(items, (next === 'followers' ? 'No followers yet' : 'Not following anyone yet') + remoteNote + '.');
+    } catch (err) {
+      emptyState(list, err.message);
+    }
+  }
+  document.querySelectorAll('[data-ptab]').forEach((b) => b.addEventListener('click', () => account && showTab(b.dataset.ptab)));
+
+  async function load() {
+    const [viewer, info] = await Promise.all([me, instance]);
+    if (acct.includes('@') && !viewer) {
+      unmarkProfileNav();
+      $('profile-title').textContent = '@' + acct;
+      list.innerHTML =
+        '<div class="empty-state">Sign in to view accounts from other servers.<br><br>' +
+        '<button type="button" class="btn-pill btn-sm" id="remote-login">Sign in</button></div>';
+      $('remote-login').onclick = goLogin;
+      return;
+    }
+    list.innerHTML = '<div class="empty-state">Loading @' + esc(acct) + '…</div>';
+    account = await api('/api/v1/accounts/lookup?acct=' + encodeURIComponent(acct));
+    const a = account.author;
+    if (a.local && acct.includes('@')) {
+      location.replace(profilePath(a));
+      return;
+    }
+    const name = a.display_name || a.username;
+    const handle = '@' + (a.local ? a.username + '@' + (info.account_domain || location.host) : a.acct);
     document.title = name + ' (' + handle + ') — komunikasi';
     $('profile-title').textContent = name;
     $('profile-name').textContent = name;
     $('profile-handle').textContent = handle;
-    avatar($('profile-avatar'), colorKey);
-    if (bio) {
-      $('profile-bio').textContent = bio;
+    avatar($('profile-avatar'), a.acct);
+    if (account.bio) {
+      $('profile-bio').textContent = account.bio;
       $('profile-bio').classList.remove('hidden');
     }
-    if (createdAt && !createdAt.startsWith('0001')) {
-      $('profile-joined').textContent =
-        'Joined ' + new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long' });
+    if (account.created_at) {
+      $('profile-joined').textContent = 'Joined ' + new Date(account.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long' });
+    }
+    if (!a.local && /^https?:\/\//i.test(a.url || '')) {
+      $('profile-original').href = a.url;
+      $('profile-original').classList.remove('hidden');
     }
     $('copy-handle').onclick = async () => {
       try {
@@ -68,70 +169,18 @@ import Icon from '../components/Icon.astro';
         toast(handle);
       }
     };
+    if (account.self) $('edit-profile').classList.remove('hidden');
+    else {
+      unmarkProfileNav();
+      followBtn.classList.remove('hidden');
+    }
+    setRelationship(account.relationship);
     $('profile-card').classList.remove('hidden');
+    await showTab('notes');
   }
 
-  // "Profile" in the nav means *my* profile; don't highlight it for others.
-  function unmarkProfileNav() {
-    document.querySelectorAll('[data-profile-link]').forEach((el) => el.classList.remove('is-active'));
-  }
-
-  async function loadLocal(username) {
-    if (!/^[A-Za-z0-9_]{2,32}$/.test(username)) {
-      emptyState(list, 'This account does not exist.');
-      return;
-    }
-    const [data, info, viewer] = await Promise.all([
-      api('/api/v1/users/' + encodeURIComponent(username) + '/posts'),
-      instance,
-      me,
-    ]);
-    const u = data.user;
-    const handle = '@' + u.username + '@' + (info.account_domain || location.host);
-    fillCard(u.display_name || u.username, handle, u.bio, u.created_at, u.username);
-    if (viewer && viewer.id === u.id) $('profile-logout').classList.remove('hidden');
-    else unmarkProfileNav();
-    renderPosts(list, data.items, { empty: 'No notes yet.' });
-  }
-
-  async function loadRemote() {
-    unmarkProfileNav();
-    if (!(await me)) {
-      $('profile-title').textContent = '@' + slug;
-      list.innerHTML =
-        '<div class="empty-state">Sign in to view accounts from other servers.<br><br>' +
-        '<button type="button" class="btn-pill btn-sm" id="remote-login">Sign in</button></div>';
-      $('remote-login').onclick = goLogin;
-      return;
-    }
-    $('profile-title').textContent = '@' + slug;
-    list.innerHTML = '<div class="empty-state">Looking up @' + slug.replace(/[<>&"]/g, '') + '…</div>';
-    const res = await api('/api/v1/lookup?acct=' + encodeURIComponent(slug));
-    if (res.local_username) {
-      location.replace('/@' + encodeURIComponent(res.local_username));
-      return;
-    }
-    const a = res.account;
-    fillCard(a.display_name || a.username, '@' + a.acct, a.bio, a.created_at, a.acct);
-    if (/^https?:\/\//i.test(a.url || '')) {
-      $('profile-original').href = a.url;
-      $('profile-original').textContent = 'Open on ' + a.domain;
-      $('profile-original').classList.remove('hidden');
-    }
-    $('profile-remote-note').classList.remove('hidden');
-    unmarkProfileNav();
-    renderRemotePosts(list, res.posts, a);
-  }
-
-  (remote ? loadRemote() : loadLocal(slug)).catch((err) => {
+  load().catch((err) => {
     const reason = err.message.replace(/^(resource not found|validation failed|forbidden):\s*/, '');
     emptyState(list, err.status === 404 ? 'Not found — ' + reason : 'Could not load profile: ' + reason);
-  });
-
-  $('profile-logout').addEventListener('click', async () => {
-    try {
-      await api('/api/v1/auth/logout', { method: 'POST' });
-    } catch (_) {}
-    location.href = '/';
   });
 </script>

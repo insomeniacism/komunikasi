@@ -44,9 +44,11 @@ func (c *PostController) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Content    string `json:"content"`
-		Visibility string `json:"visibility"`
-		ReplyToID  string `json:"reply_to_id"`
+		Content        string `json:"content"`
+		Visibility     string `json:"visibility"`
+		ReplyToID      string `json:"reply_to_id"`
+		InReplyTo      string `json:"in_reply_to"`
+		ContentWarning string `json:"content_warning"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, domerrors.ErrValidation)
@@ -54,10 +56,12 @@ func (c *PostController) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	post, err := c.posts.Create(r.Context(), posts.CreatePostInput{
-		Author:     user,
-		Content:    body.Content,
-		Visibility: body.Visibility,
-		ReplyToID:  body.ReplyToID,
+		Author:         user,
+		Content:        body.Content,
+		Visibility:     body.Visibility,
+		ReplyToID:      body.ReplyToID,
+		ReplyToURI:     body.InReplyTo,
+		ContentWarning: body.ContentWarning,
 	})
 	if err != nil {
 		writeError(w, err)
@@ -87,4 +91,17 @@ func (c *PostController) UserPosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": user, "items": items})
+}
+
+func (c *PostController) Delete(w http.ResponseWriter, r *http.Request) {
+	user, err := c.auth.currentUser(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := c.posts.Delete(r.Context(), user, r.PathValue("id")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }

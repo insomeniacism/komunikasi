@@ -9,6 +9,23 @@ const (
 	VisibilityFollowers = "followers"
 )
 
+// Mention is an addressed account resolved when a post is written.
+type Mention struct {
+	Acct string `json:"acct"` // user@domain
+	URI  string `json:"uri"`  // actor id
+	URL  string `json:"url"`  // profile page
+	// Local is the account domain for local users (Acct is then just the username).
+	Local string `json:"local,omitempty"`
+}
+
+// Handles lists the textual forms that refer to this mention, longest first.
+func (m Mention) Handles() []string {
+	if m.Local != "" {
+		return []string{"@" + m.Acct + "@" + m.Local, "@" + m.Acct}
+	}
+	return []string{"@" + m.Acct}
+}
+
 type Post struct {
 	ID             string    `json:"id"`
 	UserID         string    `json:"user_id"`
@@ -19,6 +36,9 @@ type Post struct {
 	URL            string    `json:"url"`
 	Visibility     string    `json:"visibility"`
 	ReplyToID      string    `json:"reply_to_id,omitempty"`
+	ContentWarning string    `json:"content_warning,omitempty"`
+	InReplyTo      string    `json:"in_reply_to,omitempty"` // parent URI (local or remote)
+	Mentions       []Mention `json:"mentions,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }

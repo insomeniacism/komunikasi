@@ -21,11 +21,24 @@ const (
 	maxContentRunes        = 500
 )
 
-type PostUseCases struct {
-	posts  repositories.PostRepository
-	cache  services.CacheService
-	domain string
+// Publisher federates posts and resolves mentions (implemented by the social use case).
+type Publisher interface {
+	ResolveMentions(ctx context.Context, author *models.User, content string) []models.Mention
+	Published(ctx context.Context, author *models.User, post *models.Post)
+	Deleted(ctx context.Context, author *models.User, post *models.Post)
 }
+
+const maxContentWarningRunes = 200
+
+type PostUseCases struct {
+	posts     repositories.PostRepository
+	cache     services.CacheService
+	domain    string
+	publisher Publisher
+}
+
+// SetPublisher wires federation; without it posts stay local.
+func (uc *PostUseCases) SetPublisher(p Publisher) { uc.publisher = p }
 
 func NewPostUseCases(posts repositories.PostRepository, cache services.CacheService, domain string) *PostUseCases {
 	return &PostUseCases{
@@ -36,10 +49,12 @@ func NewPostUseCases(posts repositories.PostRepository, cache services.CacheServ
 }
 
 type CreatePostInput struct {
-	Author     *models.User
-	Content    string
-	Visibility string
-	ReplyToID  string
+	Author         *models.User
+	Content        string
+	Visibility     string
+	ReplyToID      string
+	ReplyToURI     string // parent status URI (local or remote)
+	ContentWarning string
 }
 
 func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*models.Post, error) {
@@ -63,6 +78,28 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		return nil, fmt.Errorf("%w: visibility must be public, unlisted, or followers", domerrors.ErrValidation)
 	}
 
+	cw := strings.TrimSpace(input.ContentWarning)
+	if len([]rune(cw)) > maxContentWarningRunes {
+		return nil, fmt.Errorf("%w: content warning must be at most %d characters", domerrors.ErrValidation, maxContentWarningRunes)
+	}
+
+	replyToID := strings.TrimSpace(input.ReplyToID)
+	inReplyTo := strings.TrimSpace(input.ReplyToURI)
+	if replyToID != "" {
+		parent, err := uc.posts.FindByID(ctx, replyToID)
+		if err != nil {
+			return nil, fmt.Errorf("%w: reply target not found", domerrors.ErrValidation)
+		}
+		inReplyTo = parent.URI
+	} else if inReplyTo != "" {
+		if !strings.HasPrefix(inReplyTo, "https://") {
+			return nil, fmt.Errorf("%w: invalid reply target", domerrors.ErrValidation)
+		}
+		if parent, err := uc.posts.FindByURI(ctx, inReplyTo); err == nil {
+			replyToID = parent.ID
+		}
+	}
+
 	id, err := randomID()
 	if err != nil {
 		return nil, err
@@ -80,11 +117,16 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 		URI:            canonicalURI,
 		URL:            htmlURL,
 		Visibility:     vis,
-		ReplyToID:      strings.TrimSpace(input.ReplyToID),
+		ReplyToID:      replyToID,
+		InReplyTo:      inReplyTo,
+		ContentWarning: cw,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
 
+	if uc.publisher != nil {
+		post.Mentions = uc.publisher.ResolveMentions(ctx, input.Author, content)
+	}
 	if err := uc.posts.Create(ctx, post); err != nil {
 		return nil, err
 	}
@@ -92,7 +134,32 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 	if uc.cache != nil {
 		_ = uc.cache.Delete(ctx, publicTimelineCacheKey)
 	}
+	if uc.publisher != nil {
+		// Federation must not block or fail the request; it queues deliveries.
+		uc.publisher.Published(context.WithoutCancel(ctx), input.Author, post)
+	}
 	return post, nil
+}
+
+// Delete removes the author's own post and federates the deletion.
+func (uc *PostUseCases) Delete(ctx context.Context, author *models.User, id string) error {
+	post, err := uc.posts.FindByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if author == nil || post.UserID != author.ID {
+		return domerrors.ErrForbidden
+	}
+	if err := uc.posts.Delete(ctx, id); err != nil {
+		return err
+	}
+	if uc.cache != nil {
+		_ = uc.cache.Delete(ctx, publicTimelineCacheKey)
+	}
+	if uc.publisher != nil {
+		uc.publisher.Deleted(context.WithoutCancel(ctx), author, post)
+	}
+	return nil
 }
 
 func (uc *PostUseCases) ListPublicTimeline(ctx context.Context, limit int) ([]*models.Post, error) {

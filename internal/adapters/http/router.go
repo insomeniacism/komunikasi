@@ -16,7 +16,7 @@ type RouterDeps struct {
 	Posts       *PostController
 	ActivityPub *ActivityPubController
 	Instance    *InstanceController
-	Lookup      *LookupController
+	Social      *SocialController
 	Logger      *slog.Logger
 	WebDistDir  string
 }
@@ -42,13 +42,29 @@ func NewRouter(deps RouterDeps) http.Handler {
 		mux.HandleFunc("GET /api/v1/instance", deps.Instance.Info)
 	}
 
-	if deps.Lookup != nil {
-		mux.HandleFunc("GET /api/v1/lookup", deps.Lookup.Lookup)
+	if sc := deps.Social; sc != nil {
+		mux.HandleFunc("PATCH /api/v1/auth/me", sc.UpdateProfile)
+		mux.HandleFunc("GET /api/v1/timelines/home", sc.HomeTimeline)
+		mux.HandleFunc("GET /api/v1/timelines/public", sc.PublicTimeline)
+		mux.HandleFunc("GET /api/v1/accounts/lookup", sc.Account)
+		mux.HandleFunc("GET /api/v1/accounts/followers", sc.Followers)
+		mux.HandleFunc("GET /api/v1/accounts/following", sc.Following)
+		mux.HandleFunc("POST /api/v1/follows", sc.Follow)
+		mux.HandleFunc("DELETE /api/v1/follows", sc.Follow)
+		mux.HandleFunc("GET /api/v1/statuses", sc.Status)
+		mux.HandleFunc("POST /api/v1/statuses/like", sc.Like)
+		mux.HandleFunc("DELETE /api/v1/statuses/like", sc.Like)
+		mux.HandleFunc("POST /api/v1/statuses/boost", sc.Boost)
+		mux.HandleFunc("DELETE /api/v1/statuses/boost", sc.Boost)
+		mux.HandleFunc("GET /api/v1/notifications", sc.Notifications)
+		mux.HandleFunc("GET /api/v1/notifications/unread", sc.UnreadNotifications)
+		mux.HandleFunc("POST /api/v1/notifications/read", sc.MarkNotificationsRead)
 	}
 
 	mux.HandleFunc("GET /api/v1/timeline", deps.Posts.Timeline)
 	mux.HandleFunc("POST /api/v1/posts", deps.Posts.Create)
 	mux.HandleFunc("GET /api/v1/posts/{id}", deps.Posts.GetByID)
+	mux.HandleFunc("DELETE /api/v1/posts/{id}", deps.Posts.Delete)
 	mux.HandleFunc("GET /api/v1/users/{username}/posts", deps.Posts.UserPosts)
 
 	// ActivityPub, WebFinger & NodeInfo
@@ -60,7 +76,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 	mux.HandleFunc("GET /users/{username}/followers", deps.ActivityPub.Followers)
 	mux.HandleFunc("GET /users/{username}/following", deps.ActivityPub.Following)
 	mux.HandleFunc("POST /users/{username}/inbox", deps.ActivityPub.Inbox)
+	mux.HandleFunc("POST /inbox", deps.ActivityPub.Inbox)
 	mux.HandleFunc("GET /users/{username}/posts/{postId}", deps.ActivityPub.Note)
+	mux.HandleFunc("GET /users/{username}/posts/{postId}/activity", deps.ActivityPub.NoteActivity)
 
 	// Built Astro bundle (optional) + client-side routes.
 	site := newStaticSite(deps.WebDistDir)
