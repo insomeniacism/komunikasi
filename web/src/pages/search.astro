@@ -1,0 +1,62 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<Base title="Search — komunikasi" active="search">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <h1 class="feed-title">Search</h1>
+    </div>
+  </header>
+
+  <section class="search-page">
+    <form id="search-form" class="search-box" role="search">
+      <Icon name="search" class="search-icon" />
+      <input
+        id="search-q"
+        class="search-input"
+        type="search"
+        required
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        placeholder="@user@mastodon.social"
+        aria-label="Search accounts"
+      />
+    </form>
+    <div id="search-msg" class="form-msg is-err" role="alert"></div>
+    <p class="muted search-hint">
+      Find accounts on this node (<code>@username</code>) or anywhere on the fediverse
+      (<code>@user@domain</code> — Mastodon, Misskey, Pleroma, …).
+    </p>
+    <p id="search-guest" class="muted search-hint hidden">
+      <a href="/login/?next=/search/">Sign in</a> to look up accounts on other servers.
+    </p>
+  </section>
+</Base>
+
+<script>
+  import { $, me, parseAcct, searchTarget } from '../scripts/app.js';
+
+  const input = $('search-q');
+  const q = new URLSearchParams(location.search).get('q');
+  if (q) input.value = q;
+
+  me.then((u) => {
+    if (!u) $('search-guest').classList.remove('hidden');
+  });
+
+  $('search-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const target = searchTarget(input.value);
+    if (!target) {
+      $('search-msg').textContent = 'Enter a handle like @user or @user@domain.';
+      return;
+    }
+    location.href = target;
+  });
+
+  input.addEventListener('input', () => ($('search-msg').textContent = ''));
+  if (!parseAcct(input.value)) input.focus();
+</script>

@@ -1,5 +1,5 @@
 ---
-// Served by the Go server for /@{username}.
+// Served by the Go server for /@{username} (local) and /@{user}@{domain} (remote).
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 ---
@@ -20,12 +20,16 @@ import Icon from '../components/Icon.astro';
         <div id="profile-handle" class="profile-handle"></div>
       </div>
       <div class="profile-buttons">
+        <a id="profile-original" class="btn-outline hidden" target="_blank" rel="noopener noreferrer nofollow">Open original</a>
         <button id="copy-handle" type="button" class="btn-outline">Copy handle</button>
         <button id="profile-logout" type="button" class="btn-outline hidden">Log out</button>
       </div>
     </div>
     <p id="profile-bio" class="profile-bio hidden"></p>
     <div id="profile-joined" class="profile-meta"></div>
+    <p id="profile-remote-note" class="profile-meta hidden">
+      Remote account — showing recent public notes fetched from its server.
+    </p>
   </section>
 
   <section id="profile-posts" aria-label="Notes" aria-live="polite">
@@ -34,50 +38,95 @@ import Icon from '../components/Icon.astro';
 </Base>
 
 <script>
-  import { $, api, me, instance, avatar, renderPosts, emptyState, toast } from '../scripts/app.js';
+  import {
+    $, api, me, instance, avatar, renderPosts, renderRemotePosts, emptyState, toast, parseAcct, goLogin,
+  } from '../scripts/app.js';
 
   const list = $('profile-posts');
-  const username = decodeURIComponent(location.pathname.split('/')[1] || '').replace(/^@/, '');
+  const slug = decodeURIComponent(location.pathname.split('/')[1] || '').replace(/^@/, '');
+  const remote = parseAcct(slug);
 
-  async function load() {
+  function fillCard(name, handle, bio, createdAt, colorKey) {
+    document.title = name + ' (' + handle + ') — komunikasi';
+    $('profile-title').textContent = name;
+    $('profile-name').textContent = name;
+    $('profile-handle').textContent = handle;
+    avatar($('profile-avatar'), colorKey);
+    if (bio) {
+      $('profile-bio').textContent = bio;
+      $('profile-bio').classList.remove('hidden');
+    }
+    if (createdAt && !createdAt.startsWith('0001')) {
+      $('profile-joined').textContent =
+        'Joined ' + new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long' });
+    }
+    $('copy-handle').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(handle);
+        toast('Handle copied');
+      } catch (_) {
+        toast(handle);
+      }
+    };
+    $('profile-card').classList.remove('hidden');
+  }
+
+  // "Profile" in the nav means *my* profile; don't highlight it for others.
+  function unmarkProfileNav() {
+    document.querySelectorAll('[data-profile-link]').forEach((el) => el.classList.remove('is-active'));
+  }
+
+  async function loadLocal(username) {
     if (!/^[A-Za-z0-9_]{2,32}$/.test(username)) {
       emptyState(list, 'This account does not exist.');
       return;
     }
-    try {
-      const [data, info, viewer] = await Promise.all([
-        api('/api/v1/users/' + encodeURIComponent(username) + '/posts'),
-        instance,
-        me,
-      ]);
-      const u = data.user;
-      const handle = '@' + u.username + '@' + (info.account_domain || location.host);
-      document.title = (u.display_name || u.username) + ' (' + handle + ') — komunikasi';
-      $('profile-title').textContent = u.display_name || u.username;
-      $('profile-name').textContent = u.display_name || u.username;
-      $('profile-handle').textContent = handle;
-      avatar($('profile-avatar'), u.username);
-      if (u.bio) {
-        $('profile-bio').textContent = u.bio;
-        $('profile-bio').classList.remove('hidden');
-      }
-      $('profile-joined').textContent =
-        'Joined ' + new Date(u.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long' });
-      $('copy-handle').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(handle);
-          toast('Handle copied');
-        } catch (_) {
-          toast(handle);
-        }
-      };
-      if (viewer && viewer.id === u.id) $('profile-logout').classList.remove('hidden');
-      $('profile-card').classList.remove('hidden');
-      renderPosts(list, data.items, { empty: 'No notes yet.' });
-    } catch (err) {
-      emptyState(list, err.status === 404 ? 'This account does not exist.' : 'Could not load profile: ' + err.message);
-    }
+    const [data, info, viewer] = await Promise.all([
+      api('/api/v1/users/' + encodeURIComponent(username) + '/posts'),
+      instance,
+      me,
+    ]);
+    const u = data.user;
+    const handle = '@' + u.username + '@' + (info.account_domain || location.host);
+    fillCard(u.display_name || u.username, handle, u.bio, u.created_at, u.username);
+    if (viewer && viewer.id === u.id) $('profile-logout').classList.remove('hidden');
+    else unmarkProfileNav();
+    renderPosts(list, data.items, { empty: 'No notes yet.' });
   }
+
+  async function loadRemote() {
+    unmarkProfileNav();
+    if (!(await me)) {
+      $('profile-title').textContent = '@' + slug;
+      list.innerHTML =
+        '<div class="empty-state">Sign in to view accounts from other servers.<br><br>' +
+        '<button type="button" class="btn-pill btn-sm" id="remote-login">Sign in</button></div>';
+      $('remote-login').onclick = goLogin;
+      return;
+    }
+    $('profile-title').textContent = '@' + slug;
+    list.innerHTML = '<div class="empty-state">Looking up @' + slug.replace(/[<>&"]/g, '') + '…</div>';
+    const res = await api('/api/v1/lookup?acct=' + encodeURIComponent(slug));
+    if (res.local_username) {
+      location.replace('/@' + encodeURIComponent(res.local_username));
+      return;
+    }
+    const a = res.account;
+    fillCard(a.display_name || a.username, '@' + a.acct, a.bio, a.created_at, a.acct);
+    if (/^https?:\/\//i.test(a.url || '')) {
+      $('profile-original').href = a.url;
+      $('profile-original').textContent = 'Open on ' + a.domain;
+      $('profile-original').classList.remove('hidden');
+    }
+    $('profile-remote-note').classList.remove('hidden');
+    unmarkProfileNav();
+    renderRemotePosts(list, res.posts, a);
+  }
+
+  (remote ? loadRemote() : loadLocal(slug)).catch((err) => {
+    const reason = err.message.replace(/^(resource not found|validation failed|forbidden):\s*/, '');
+    emptyState(list, err.status === 404 ? 'Not found — ' + reason : 'Could not load profile: ' + reason);
+  });
 
   $('profile-logout').addEventListener('click', async () => {
     try {
@@ -85,6 +134,4 @@ import Icon from '../components/Icon.astro';
     } catch (_) {}
     location.href = '/';
   });
-
-  load();
 </script>

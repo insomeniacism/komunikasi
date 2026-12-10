@@ -5,7 +5,7 @@ import Icon from '../components/Icon.astro';
 interface Props {
   title?: string;
   description?: string;
-  active?: 'home' | 'profile';
+  active?: 'home' | 'search' | 'profile';
   simple?: boolean;
 }
 
@@ -50,6 +50,10 @@ const {
               <a href="/" class:list={['rail-item', { 'is-active': active === 'home' }]}>
                 <Icon name="home" class="rail-icon" />
                 <span>Home</span>
+              </a>
+              <a href="/search/" class:list={['rail-item', { 'is-active': active === 'search' }]}>
+                <Icon name="search" class="rail-icon" />
+                <span>Search</span>
               </a>
               <a href="/login/" data-profile-link data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'profile' }]}>
                 <Icon name="user" class="rail-icon" />
@@ -106,6 +110,10 @@ const {
           <a href="/" class:list={['mobile-nav-btn', { 'is-active': active === 'home' }]}>
             <Icon name="home" />
             <span>Home</span>
+          </a>
+          <a href="/search/" class:list={['mobile-nav-btn', { 'is-active': active === 'search' }]}>
+            <Icon name="search" />
+            <span>Search</span>
           </a>
           <button type="button" class="mobile-nav-btn" data-compose>
             <Icon name="pen" />

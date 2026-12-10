@@ -132,3 +132,48 @@ export function renderPosts(container, posts, { empty = 'No notes yet.', large =
 export function goLogin() {
   location.href = '/login/?next=' + encodeURIComponent(location.pathname + location.search);
 }
+
+// "@user@domain" or "user@domain" → { user, domain } (null if not a handle).
+export function parseAcct(q) {
+  const m = /^@?([A-Za-z0-9_.-]{1,64})@([A-Za-z0-9.-]{1,253}(?::\d{1,5})?)$/.exec((q || '').trim());
+  return m ? { user: m[1], domain: m[2].toLowerCase() } : null;
+}
+
+// Where a search query should go: a profile path, or null if it is not an account.
+export function searchTarget(q) {
+  const acct = parseAcct(q);
+  if (acct) return '/@' + acct.user + '@' + acct.domain;
+  const local = /^@?([A-Za-z0-9_]{2,32})$/.exec((q || '').trim());
+  return local ? '/@' + local[1] : null;
+}
+
+const safeURL = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+
+/** Render public notes fetched from a remote server (read-only, links open the original). */
+export function renderRemotePosts(container, posts, account) {
+  if (!posts || posts.length === 0) {
+    emptyState(container, 'No public notes to show from ' + account.domain + '.');
+    return;
+  }
+  const name = esc(account.display_name || account.username);
+  const letter = esc((account.username || '?')[0].toUpperCase());
+  container.innerHTML = posts
+    .map((p) => {
+      const href = safeURL(p.url);
+      const time = p.created_at ? relTime(p.created_at) : '';
+      const timeHTML = href
+        ? '<a class="post-time" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer nofollow" title="' +
+          esc(p.created_at ? new Date(p.created_at).toLocaleString() : '') + '">· ' + esc(time) + '</a>'
+        : '<span class="post-time">· ' + esc(time) + '</span>';
+      const body = p.content_warning
+        ? '<details class="cw"><summary>' + esc(p.content_warning) + '</summary><p class="post-text">' + esc(p.content) + '</p></details>'
+        : '<p class="post-text">' + esc(p.content) + '</p>';
+      return (
+        '<article class="post-card"><div class="avatar" style="background:' + colorFor(account.acct) + '" aria-hidden="true">' +
+        letter + '</div><div class="post-main"><div class="post-head"><span class="post-author">' + name + '</span>' +
+        '<span class="post-handle">@' + esc(account.acct) + '</span>' + timeHTML + '</div>' +
+        (p.is_reply ? '<span class="reply-tag">Reply</span>' : '') + body + '</div></article>'
+      );
+    })
+    .join('');
+}

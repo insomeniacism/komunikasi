@@ -33,7 +33,9 @@ internal/entities        (Domain models & sentinel errors — zero external impo
 | :--- | :--- |
 | `/` | Home timeline (public / my notes) + composer |
 | `/login/` | Sign in / create account (`?next=` supported) |
+| `/search/` | Find accounts: `@user` (local) or `@user@domain` (any fediverse server) |
 | `/@{username}` | Profile |
+| `/@{user}@{domain}` | Remote profile + recent public notes (signed-in users) |
 | `/@{username}/{id}`, `/notes/{id}` | Single note |
 
 The Astro build is fully static (`web/dist`, ~100 KB, ~10 KB JS). The Go server serves it and maps the dynamic routes above to `profile/index.html` / `note/index.html`. Hashed assets under `/_astro/` are sent with `Cache-Control: immutable`.
@@ -43,10 +45,15 @@ The Astro build is fully static (`web/dist`, ~100 KB, ~10 KB JS). The Go server 
 - `GET /healthz` — MariaDB & Redis readiness check
 - `GET /metrics` — Prometheus metrics (`komunikasi_http_requests_total`, Go & process collectors)
 - `GET /api/v1/instance` — domain, version, registration status
+- `GET /api/v1/lookup?acct=user@domain` — resolve a remote account via WebFinger and fetch its actor + recent outbox notes (auth required; cached 10 min in Redis)
 - `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`
 - `GET /api/v1/timeline`, `POST /api/v1/posts`, `GET /api/v1/posts/{id}`, `GET /api/v1/users/{username}/posts`
 - `GET /.well-known/webfinger`, `GET /.well-known/nodeinfo`, `GET /nodeinfo/2.1`
 - `GET /users/{username}` (Person; browsers are redirected to `/@username`), `GET /users/{username}/outbox` (`Create` activities), `GET /users/{username}/followers`, `GET /users/{username}/following`, `POST /users/{username}/inbox`, `GET /users/{username}/posts/{postId}`, `GET /notes/{id}` (with `Accept: application/activity+json`)
+
+### Remote lookup
+
+Outgoing requests are HTTPS-only, refuse private/loopback addresses (SSRF guard), are size/time limited, and are signed with the requesting user's RSA key (HTTP Signatures, `rsa-sha256`). Servers with *authorized fetch* (e.g. mastodon.social) verify that signature by fetching `https://APP_DOMAIN/users/{username}`, so lookups to them only work when the node is publicly reachable at `APP_DOMAIN`. Remote HTML is converted to plain text and remote avatars are not loaded.
 
 Visibility: `public` (timeline + profile), `unlisted` (profile/permalink only), `followers` (only visible to the author until follower delivery is implemented).
 

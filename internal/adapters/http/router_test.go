@@ -64,6 +64,7 @@ func TestStaticSiteRoutes(t *testing.T) {
 	write("login/index.html", "login")
 	write("profile/index.html", "profile")
 	write("note/index.html", "note")
+	write("search/index.html", "search")
 	write("404.html", "missing")
 	write("_astro/app.abc.js", "js")
 
@@ -75,6 +76,8 @@ func TestStaticSiteRoutes(t *testing.T) {
 		{"/", "home", 200},
 		{"/login/", "login", 200},
 		{"/@alice", "profile", 200},
+		{"/@gargron@mastodon.social", "profile", 200},
+		{"/search/", "search", 200},
 		{"/@alice/abc123", "note", 200},
 		{"/notes/abc123", "note", 200},
 		{"/_astro/app.abc.js", "js", 200},

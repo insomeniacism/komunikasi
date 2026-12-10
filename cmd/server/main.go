@@ -12,11 +12,13 @@ import (
 	"time"
 
 	httpadapter "github.com/insomeniacism/komunikasi/internal/adapters/http"
+	"github.com/insomeniacism/komunikasi/internal/application/usecases/federation"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/posts"
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/users"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/cache"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/config"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/db"
+	fedclient "github.com/insomeniacism/komunikasi/internal/infrastructure/federation"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/repositories"
 	"github.com/insomeniacism/komunikasi/internal/infrastructure/security"
 )
@@ -64,6 +66,9 @@ func main() {
 	authUC := users.NewAuthUseCases(userRepo, sessionRepo, hasher, keyGen, cfg.AllowRegistration)
 	postUC := posts.NewPostUseCases(postRepo, redisCache, cfg.AppDomain)
 
+	fetcher := fedclient.NewClient("komunikasi/" + version + " (+https://" + cfg.AppDomain + "/)")
+	lookupUC := federation.NewLookupUseCases(fetcher, redisCache, cfg.AppDomain, cfg.AppAccountDomain)
+
 	isProd := cfg.AppEnv == "production"
 	authCtrl := httpadapter.NewAuthController(authUC, isProd)
 	router := httpadapter.NewRouter(httpadapter.RouterDeps{
@@ -72,6 +77,7 @@ func main() {
 		Posts:       httpadapter.NewPostController(postUC, authUC, authCtrl),
 		ActivityPub: httpadapter.NewActivityPubController(authUC, postUC, logger, cfg.AppDomain, cfg.AppAccountDomain, version),
 		Instance:    httpadapter.NewInstanceController(authUC, cfg.AppDomain, cfg.AppAccountDomain, version),
+		Lookup:      httpadapter.NewLookupController(lookupUC, authCtrl, cfg.AppDomain),
 		Logger:      logger,
 		WebDistDir:  cfg.WebDistDir,
 	})

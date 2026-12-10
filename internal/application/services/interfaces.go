@@ -2,8 +2,13 @@ package services
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrRemoteRejected is returned by RemoteFetcher when a server answers 401/403,
+// typically because it requires a verifiable HTTP signature ("authorized fetch").
+var ErrRemoteRejected = errors.New("remote server rejected the request")
 
 type PasswordHasher interface {
 	Hash(plain string) (string, error)
@@ -19,4 +24,16 @@ type CacheService interface {
 	Set(ctx context.Context, key, val string, ttl time.Duration) error
 	Delete(ctx context.Context, key string) error
 	Ping(ctx context.Context) error
+}
+
+// Signer identifies the local actor that signs outgoing federation requests.
+type Signer struct {
+	KeyID         string
+	PrivateKeyPEM string
+}
+
+// RemoteFetcher performs (signed) GET requests against other fediverse servers.
+type RemoteFetcher interface {
+	// GetJSON fetches rawURL with the given Accept header and decodes the body into out.
+	GetJSON(ctx context.Context, rawURL, accept string, signer *Signer, out any) error
 }

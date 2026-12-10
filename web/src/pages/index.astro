@@ -52,12 +52,12 @@ import Icon from '../components/Icon.astro';
 
   <div slot="aside" class="search-box">
     <Icon name="search" class="search-icon" />
-    <input id="feed-search" class="search-input" type="search" placeholder="Filter notes or @user" aria-label="Filter timeline" />
+    <input id="feed-search" class="search-input" type="search" placeholder="Filter notes · Enter @user@domain" aria-label="Filter timeline" />
   </div>
 </Base>
 
 <script>
-  import { $, api, me, avatar, renderPosts, emptyState, toast } from '../scripts/app.js';
+  import { $, api, me, avatar, renderPosts, emptyState, toast, parseAcct, searchTarget } from '../scripts/app.js';
 
   const box = $('composer-box');
   const form = $('compose-form');
@@ -137,6 +137,10 @@ import Icon from '../components/Icon.astro';
   $('refresh-btn').addEventListener('click', load);
   $('reply-cancel').addEventListener('click', clearReply);
   search?.addEventListener('input', render);
+  // Enter on a full handle (@user@domain) opens that account.
+  search?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && parseAcct(search.value)) location.href = searchTarget(search.value);
+  });
   content.addEventListener('input', updateCount);
   content.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') form.requestSubmit();

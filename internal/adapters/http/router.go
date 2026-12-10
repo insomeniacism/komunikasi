@@ -16,6 +16,7 @@ type RouterDeps struct {
 	Posts       *PostController
 	ActivityPub *ActivityPubController
 	Instance    *InstanceController
+	Lookup      *LookupController
 	Logger      *slog.Logger
 	WebDistDir  string
 }
@@ -39,6 +40,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/me", deps.Auth.Me)
 	if deps.Instance != nil {
 		mux.HandleFunc("GET /api/v1/instance", deps.Instance.Info)
+	}
+
+	if deps.Lookup != nil {
+		mux.HandleFunc("GET /api/v1/lookup", deps.Lookup.Lookup)
 	}
 
 	mux.HandleFunc("GET /api/v1/timeline", deps.Posts.Timeline)

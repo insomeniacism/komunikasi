@@ -10,7 +10,8 @@ import (
 )
 
 var (
-	profilePathRe = regexp.MustCompile(`^/@([A-Za-z0-9_]{2,32})/?$`)
+	// Local (/@user) or remote (/@user@domain) profiles.
+	profilePathRe = regexp.MustCompile(`^/@[A-Za-z0-9_.\-]{1,64}(@[A-Za-z0-9.\-]{1,253}(:[0-9]{1,5})?)?/?$`)
 	notePathRe    = regexp.MustCompile(`^/@[A-Za-z0-9_]{2,32}/([A-Za-z0-9]{1,64})/?$`)
 )
 

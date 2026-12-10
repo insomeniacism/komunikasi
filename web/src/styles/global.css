@@ -556,6 +556,10 @@ a.avatar:hover {
 }
 
 .post-author {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 700;
   font-size: 14.5px;
   color: var(--text);
@@ -594,6 +598,32 @@ a.avatar:hover {
 
 .post-card.is-large:hover {
   background: transparent;
+}
+
+/* Search */
+.search-page {
+  padding: 16px;
+}
+
+.search-hint {
+  margin: 12px 4px 0;
+  font-size: 13.5px;
+}
+
+.search-hint code {
+  font-size: 12.5px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.cw summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
 }
 
 /* Profile */
@@ -970,7 +1000,7 @@ a.avatar:hover {
   }
   .mobile-nav {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     position: fixed;
     bottom: 0;
     left: 0;
