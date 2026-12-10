@@ -1,0 +1,133 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="komunikasi // timeline">
+  <section id="compose-panel" class="panel hidden">
+    <h2>01 // COMPOSE NOTE</h2>
+    <form id="compose-form">
+      <label for="post-content">Message (1-500 chars)</label>
+      <textarea id="post-content" rows="3" maxlength="500" required placeholder="Broadcast to the local timeline & ActivityPub outbox..."></textarea>
+      <div class="row">
+        <div style="min-width: 160px;">
+          <select id="post-visibility" aria-label="Visibility" style="margin-bottom: 0;">
+            <option value="public">public</option>
+            <option value="unlisted">unlisted</option>
+            <option value="followers">followers</option>
+          </select>
+        </div>
+        <button class="btn" type="submit">publish note</button>
+      </div>
+      <div id="compose-msg" class="msg"></div>
+    </form>
+  </section>
+
+  <section id="guest-cta" class="panel">
+    <h2>01 // NODE ACCESS</h2>
+    <p style="margin: 0; color: var(--dim);">
+      Read-only public timeline. <a href="/login">Sign in or register</a> to publish ActivityPub notes.
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="row" style="margin-bottom: 10px;">
+      <h2 style="margin: 0; border: none; padding: 0;">02 // PUBLIC TIMELINE</h2>
+      <button id="refresh-btn" class="btn-ghost" type="button">refresh</button>
+    </div>
+    <div id="timeline-list" style="color: var(--dim);">Loading timeline...</div>
+  </section>
+
+  <script is:inline>
+    (function initTimeline() {
+      const composePanel = document.getElementById('compose-panel');
+      const guestCta = document.getElementById('guest-cta');
+      const composeForm = document.getElementById('compose-form');
+      const composeMsg = document.getElementById('compose-msg');
+      const timelineList = document.getElementById('timeline-list');
+      const refreshBtn = document.getElementById('refresh-btn');
+
+      function showCompose() {
+        composePanel.classList.remove('hidden');
+        guestCta.classList.add('hidden');
+      }
+
+      if (window.__komunikasiUser) showCompose();
+      window.addEventListener('komunikasi:auth', showCompose);
+
+      function renderPosts(items) {
+        timelineList.textContent = '';
+        if (!items || items.length === 0) {
+          timelineList.textContent = 'No public notes yet.';
+          return;
+        }
+        for (const post of items) {
+          const article = document.createElement('article');
+          article.className = 'post';
+
+          const meta = document.createElement('div');
+          meta.className = 'post-meta';
+
+          const author = document.createElement('span');
+          author.className = 'post-author';
+          author.textContent = (post.author_name || post.author_username) + ' (@' + post.author_username + ')';
+
+          const right = document.createElement('span');
+          const vis = document.createElement('span');
+          vis.textContent = '[' + post.visibility + '] · ' + new Date(post.created_at).toLocaleString() + ' · ';
+          const uriLink = document.createElement('a');
+          uriLink.href = '/users/' + encodeURIComponent(post.author_username) + '/posts/' + encodeURIComponent(post.id);
+          uriLink.textContent = 'ap-note';
+          right.append(vis, uriLink);
+
+          meta.append(author, right);
+
+          const body = document.createElement('p');
+          body.className = 'post-content';
+          body.textContent = post.content;
+
+          article.append(meta, body);
+          timelineList.appendChild(article);
+        }
+      }
+
+      async function loadTimeline() {
+        try {
+          const res = await fetch('/api/v1/timeline');
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to load timeline');
+          renderPosts(data.items);
+        } catch (err) {
+          timelineList.textContent = 'Error: ' + err.message;
+        }
+      }
+
+      composeForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        composeMsg.textContent = '';
+        const content = document.getElementById('post-content').value;
+        const visibility = document.getElementById('post-visibility').value;
+
+        try {
+          const res = await fetch('/api/v1/posts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ content, visibility }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to publish');
+          document.getElementById('post-content').value = '';
+          composeMsg.className = 'msg msg-ok';
+          composeMsg.textContent = 'Published (' + data.post.id + ')';
+          await loadTimeline();
+        } catch (err) {
+          composeMsg.className = 'msg msg-err';
+          composeMsg.textContent = err.message;
+        }
+      });
+
+      refreshBtn.addEventListener('click', loadTimeline);
+      loadTimeline();
+    })();
+  </script>
+</Base>

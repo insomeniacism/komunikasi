@@ -1,0 +1,106 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="komunikasi // sign in">
+  <section class="panel">
+    <h2>AUTHENTICATE</h2>
+    <div class="tabs">
+      <button id="tab-login" type="button" class="btn-ghost tab-active">sign in</button>
+      <button id="tab-register" type="button" class="btn-ghost">register</button>
+    </div>
+
+    <form id="login-form">
+      <label for="login-user">Username</label>
+      <input id="login-user" type="text" required autocomplete="username" />
+      <label for="login-pass">Password</label>
+      <input id="login-pass" type="password" required autocomplete="current-password" />
+      <button class="btn" type="submit">sign in</button>
+      <div id="login-msg" class="msg"></div>
+    </form>
+
+    <form id="register-form" class="hidden">
+      <label for="reg-user">Username (2-32 chars, a-z 0-9 _)</label>
+      <input id="reg-user" type="text" required autocomplete="username" />
+      <label for="reg-name">Display Name</label>
+      <input id="reg-name" type="text" />
+      <label for="reg-pass">Password (min 8 chars)</label>
+      <input id="reg-pass" type="password" required minlength="8" autocomplete="new-password" />
+      <label for="reg-bio">Bio</label>
+      <input id="reg-bio" type="text" placeholder="Optional node bio" />
+      <button class="btn" type="submit">create account</button>
+      <div id="reg-msg" class="msg"></div>
+    </form>
+  </section>
+
+  <script is:inline>
+    (function initAuth() {
+      const tabLogin = document.getElementById('tab-login');
+      const tabReg = document.getElementById('tab-register');
+      const loginForm = document.getElementById('login-form');
+      const regForm = document.getElementById('register-form');
+
+      tabLogin.addEventListener('click', () => {
+        tabLogin.classList.add('tab-active');
+        tabReg.classList.remove('tab-active');
+        loginForm.classList.remove('hidden');
+        regForm.classList.add('hidden');
+      });
+
+      tabReg.addEventListener('click', () => {
+        tabReg.classList.add('tab-active');
+        tabLogin.classList.remove('tab-active');
+        regForm.classList.remove('hidden');
+        loginForm.classList.add('hidden');
+      });
+
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById('login-msg');
+        msg.textContent = '';
+        try {
+          const res = await fetch('/api/v1/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              username: document.getElementById('login-user').value,
+              password: document.getElementById('login-pass').value,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Login failed');
+          window.location.href = '/';
+        } catch (err) {
+          msg.className = 'msg msg-err';
+          msg.textContent = err.message;
+        }
+      });
+
+      regForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById('reg-msg');
+        msg.textContent = '';
+        try {
+          const res = await fetch('/api/v1/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              username: document.getElementById('reg-user').value,
+              display_name: document.getElementById('reg-name').value,
+              password: document.getElementById('reg-pass').value,
+              bio: document.getElementById('reg-bio').value,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Registration failed');
+          window.location.href = '/';
+        } catch (err) {
+          msg.className = 'msg msg-err';
+          msg.textContent = err.message;
+        }
+      });
+    })();
+  </script>
+</Base>

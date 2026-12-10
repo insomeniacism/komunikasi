@@ -1,0 +1,68 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+}
+
+const { title = 'komunikasi // wired microblog & activitypub' } = Astro.props;
+---
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <div class="container">
+      <header class="topbar">
+        <div class="brand-wrap">
+          <a href="/" class="brand">komunikasi</a>
+          <span id="auth-badge" class="badge">[GUEST]</span>
+        </div>
+        <nav class="nav">
+          <a href="/">timeline</a>
+          <a href="/login" id="nav-login">sign in / register</a>
+          <button id="nav-logout" class="btn-ghost hidden" type="button">logout</button>
+        </nav>
+      </header>
+
+      <main>
+        <slot />
+      </main>
+
+      <footer class="footer">
+        komunikasi // Go + Astro + Clean Architecture &middot; ActivityPub Core
+      </footer>
+    </div>
+
+    <script is:inline>
+      (async function hydrateNav() {
+        const badge = document.getElementById('auth-badge');
+        const loginLink = document.getElementById('nav-login');
+        const logoutBtn = document.getElementById('nav-logout');
+        try {
+          const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.user) {
+              badge.textContent = '@' + data.user.username;
+              badge.classList.add('badge-online');
+              loginLink.classList.add('hidden');
+              logoutBtn.classList.remove('hidden');
+              window.__komunikasiUser = data.user;
+              window.dispatchEvent(new CustomEvent('komunikasi:auth', { detail: data.user }));
+            }
+          }
+        } catch (_) {}
+
+        logoutBtn?.addEventListener('click', async () => {
+          await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
+          window.location.href = '/';
+        });
+      })();
+    </script>
+  </body>
+</html>

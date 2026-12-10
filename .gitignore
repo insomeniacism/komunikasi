@@ -1,0 +1,21 @@
+# Binaries & build output
+/bin/
+*.exe
+*.out
+*.test
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Astro / Node
+web/node_modules/
+web/dist/
+web/.astro/
+.pnpm-store/
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/
