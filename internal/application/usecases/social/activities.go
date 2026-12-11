@@ -87,6 +87,7 @@ func (s *Service) ActorObject(u *models.User) Activity {
 		"outbox":                    id + "/outbox",
 		"followers":                 id + "/followers",
 		"following":                 id + "/following",
+		"featured":                  id + "/collections/featured",
 		"endpoints":                 Activity{"sharedInbox": "https://" + s.HostDomain + "/inbox"},
 		"icon":                      avatarIcon(u.AvatarURL),
 		"publicKey": Activity{
@@ -118,6 +119,9 @@ func (s *Service) NoteObject(p *models.Post) Activity {
 	}
 	if p.ContentWarning != "" {
 		note["summary"] = p.ContentWarning
+	}
+	if p.EditedAt != nil {
+		note["updated"] = p.EditedAt.UTC().Format(time.RFC3339)
 	}
 	if p.InReplyTo != "" {
 		note["inReplyTo"] = p.InReplyTo

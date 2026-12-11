@@ -38,6 +38,7 @@ type Deps struct {
 	Attachments   repositories.AttachmentRepository
 	Reactions     repositories.ReactionRepository
 	Polls         repositories.PollRepository
+	Collections   repositories.CollectionRepository
 	Admin         repositories.AdminRepository
 	Fetcher       services.RemoteFetcher
 	Deliverer     services.ActivityDeliverer

@@ -52,6 +52,15 @@ type Post struct {
 	Poll           *Poll        `json:"poll,omitempty"`
 	CreatedAt      time.Time    `json:"created_at"`
 	UpdatedAt      time.Time    `json:"updated_at"`
+	EditedAt       *time.Time   `json:"edited_at,omitempty"`
+}
+
+// StatusEdit is an earlier version of an edited status.
+type StatusEdit struct {
+	Content        string    `json:"content"`
+	ContentWarning string    `json:"content_warning"`
+	Sensitive      bool      `json:"sensitive"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // Attachment is a media file of a status (local upload or remote reference).

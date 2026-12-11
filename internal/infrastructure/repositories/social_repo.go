@@ -205,19 +205,25 @@ func NewMariaRemoteNoteRepository(db *sql.DB) *MariaRemoteNoteRepository {
 
 func (r *MariaRemoteNoteRepository) Upsert(ctx context.Context, n *models.RemoteNote) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO remote_notes
-		(uri, actor, url, content, content_warning, in_reply_to, visibility, is_sensitive, published, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(uri, actor, url, content, content_warning, in_reply_to, visibility, is_sensitive, published, edited_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE url = VALUES(url), content = VALUES(content),
-			content_warning = VALUES(content_warning), visibility = VALUES(visibility), is_sensitive = VALUES(is_sensitive)`,
-		n.URI, n.Actor, n.URL, n.Content, n.ContentWarning, n.InReplyTo, n.Visibility, n.Sensitive, n.Published, time.Now().UTC())
+			content_warning = VALUES(content_warning), visibility = VALUES(visibility), is_sensitive = VALUES(is_sensitive),
+			edited_at = COALESCE(VALUES(edited_at), edited_at)`,
+		n.URI, n.Actor, n.URL, n.Content, n.ContentWarning, n.InReplyTo, n.Visibility, n.Sensitive, n.Published, n.EditedAt, time.Now().UTC())
 	return err
 }
 
 func (r *MariaRemoteNoteRepository) Find(ctx context.Context, uri string) (*models.RemoteNote, error) {
 	var n models.RemoteNote
-	err := r.db.QueryRowContext(ctx, `SELECT uri, actor, url, content, content_warning, in_reply_to, visibility, published
+	var edited sql.NullTime
+	err := r.db.QueryRowContext(ctx, `SELECT uri, actor, url, content, content_warning, in_reply_to, visibility, published, is_sensitive, edited_at
 		FROM remote_notes WHERE uri = ?`, uri).
-		Scan(&n.URI, &n.Actor, &n.URL, &n.Content, &n.ContentWarning, &n.InReplyTo, &n.Visibility, &n.Published)
+		Scan(&n.URI, &n.Actor, &n.URL, &n.Content, &n.ContentWarning, &n.InReplyTo, &n.Visibility, &n.Published, &n.Sensitive, &edited)
+	if edited.Valid {
+		t := edited.Time
+		n.EditedAt = &t
+	}
 	if err != nil {
 		return nil, notFound(err)
 	}

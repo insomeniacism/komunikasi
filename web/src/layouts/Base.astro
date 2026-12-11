@@ -5,7 +5,7 @@ import Icon from '../components/Icon.astro';
 interface Props {
   title?: string;
   description?: string;
-  active?: 'home' | 'search' | 'profile' | 'notifications' | 'settings' | 'messages' | 'admin';
+  active?: 'home' | 'search' | 'profile' | 'notifications' | 'settings' | 'messages' | 'bookmarks' | 'admin';
   simple?: boolean;
 }
 
@@ -63,6 +63,10 @@ const {
               <a href="/messages/" data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'messages' }]}>
                 <Icon name="mail" class="rail-icon" />
                 <span>Messages</span>
+              </a>
+              <a href="/bookmarks/" data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'bookmarks' }]}>
+                <Icon name="bookmark" class="rail-icon" />
+                <span>Bookmarks</span>
               </a>
               <a href="/login/" data-profile-link data-auth="user" class:list={['rail-item hidden', { 'is-active': active === 'profile' }]}>
                 <Icon name="user" class="rail-icon" />

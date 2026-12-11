@@ -213,6 +213,7 @@ type noteDoc struct {
 	Content      string          `json:"content"`
 	Summary      string          `json:"summary"`
 	Published    string          `json:"published"`
+	Updated      string          `json:"updated"`
 	InReplyTo    json.RawMessage `json:"inReplyTo"`
 	To           json.RawMessage `json:"to"`
 	CC           json.RawMessage `json:"cc"`
@@ -628,6 +629,64 @@ func (s *Service) Published(ctx context.Context, author *models.User, p *models.
 		}
 	}
 	s.deliver(ctx, author, activity, inboxes)
+}
+
+// Edited records the previous version of a local post and federates the edit as Update.
+func (s *Service) Edited(ctx context.Context, author *models.User, before, after *models.Post) {
+	if err := s.Meta.AddEdit(ctx, after.URI, models.StatusEdit{
+		Content: before.Content, ContentWarning: before.ContentWarning, Sensitive: before.Sensitive, CreatedAt: editTime(before),
+	}); err != nil {
+		s.Logger.Error("edit_history_failed", "error", err)
+	}
+	if after.Visibility == models.VisibilityPublic {
+		_ = s.Meta.SetTags(ctx, after.URI, ExtractTags(after.Content), after.CreatedAt)
+	}
+	if after.Visibility == models.VisibilityFollowers || after.Visibility == models.VisibilityDirect {
+		recipients := make([]string, 0, len(after.Mentions))
+		for _, m := range after.Mentions {
+			recipients = append(recipients, m.URI)
+		}
+		_ = s.Meta.SetRecipients(ctx, after.URI, recipients)
+	}
+	note := s.NoteDocument(ctx, after)
+	activity := s.wrap(author.Username, "Update", note, note["to"].([]string), note["cc"].([]string))
+	var inboxes []string
+	if after.Visibility != models.VisibilityDirect {
+		inboxes = s.followerInboxes(ctx, author)
+	}
+	if after.Visibility == models.VisibilityPublic {
+		inboxes = append(inboxes, s.relayInboxes(ctx)...)
+	}
+	for _, m := range append(before.Mentions, after.Mentions...) {
+		inboxes = append(inboxes, s.inboxOf(ctx, m.URI, author))
+	}
+	s.deliver(ctx, author, activity, inboxes)
+}
+
+// editTime is when a version became current (creation or its last edit).
+func editTime(p *models.Post) time.Time {
+	if p.EditedAt != nil {
+		return *p.EditedAt
+	}
+	return p.CreatedAt
+}
+
+// History returns all versions of a status, oldest first, ending with the current one.
+func (s *Service) History(ctx context.Context, viewer *models.User, uri string) (*models.Status, []models.StatusEdit, error) {
+	st, err := s.Status(ctx, viewer, uri)
+	if err != nil {
+		return nil, nil, err
+	}
+	edits, err := s.Meta.Edits(ctx, st.URI)
+	if err != nil {
+		return nil, nil, err
+	}
+	at := st.CreatedAt
+	if st.EditedAt != nil {
+		at = *st.EditedAt
+	}
+	edits = append(edits, models.StatusEdit{Content: st.Content, ContentWarning: st.ContentWarning, Sensitive: st.Sensitive, CreatedAt: at})
+	return st, edits, nil
 }
 
 // Deleted federates the removal of a local post.

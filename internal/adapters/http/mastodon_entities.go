@@ -235,9 +235,9 @@ func (p *mastoView) status(s *models.Status) obj {
 	o := obj{
 		"id": id, "uri": s.URI, "url": statusURL, "account": p.account(s.Author),
 		"in_reply_to_id": replyID, "in_reply_to_account_id": nil, "reblog": nil,
-		"content": social.NoteContentHTML(s.Content, nil), "created_at": ts(s.CreatedAt), "edited_at": nil,
+		"content": social.NoteContentHTML(s.Content, nil), "created_at": ts(s.CreatedAt), "edited_at": editedAt(s.EditedAt),
 		"emojis": []any{}, "replies_count": s.Replies, "reblogs_count": s.Boosts, "favourites_count": s.Likes,
-		"reblogged": s.Boosted, "favourited": s.Liked, "muted": false, "bookmarked": false, "pinned": false,
+		"reblogged": s.Boosted, "favourited": s.Liked, "muted": false, "bookmarked": s.Bookmarked, "pinned": s.Pinned,
 		"sensitive": s.Sensitive, "spoiler_text": s.ContentWarning, "visibility": vis,
 		"media_attachments": media, "mentions": []any{}, "tags": tags, "card": nil, "poll": pollObj,
 		"application": nil, "language": nil, "filtered": []any{},
@@ -272,4 +272,11 @@ var mastoNotificationType = map[string]string{
 	models.NotifyFollow: "follow", models.NotifyRequest: "follow_request", models.NotifyLike: "favourite",
 	models.NotifyAnnounce: "reblog", models.NotifyMention: "mention", models.NotifyReply: "mention",
 	models.NotifyReaction: "pleroma:emoji_reaction",
+}
+
+func editedAt(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return ts(*t)
 }

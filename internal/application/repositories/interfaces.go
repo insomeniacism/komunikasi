@@ -45,6 +45,8 @@ type PostRepository interface {
 	Count(ctx context.Context) (int, error)
 	FindByURI(ctx context.Context, uri string) (*models.Post, error)
 	Delete(ctx context.Context, id string) error
+	// Update stores edited content, warning, sensitivity and mentions of a post.
+	Update(ctx context.Context, p *models.Post) error
 }
 
 type SessionRepository interface {
@@ -110,6 +112,9 @@ type MetaRepository interface {
 	DeleteStatus(ctx context.Context, uri string) error
 	TrendingTags(ctx context.Context, since time.Time, limit int) ([]models.TagCount, error)
 	SearchTags(ctx context.Context, prefix string, limit int) ([]models.TagCount, error)
+	// AddEdit records an earlier version of an edited status; Edits lists them oldest first.
+	AddEdit(ctx context.Context, uri string, e models.StatusEdit) error
+	Edits(ctx context.Context, uri string) ([]models.StatusEdit, error)
 }
 
 type RemoteNoteRepository interface {
@@ -224,6 +229,17 @@ type TimelineEntry struct {
 	URI       string
 	SortAt    time.Time
 	BoostedBy string
+}
+
+// CollectionRepository stores pinned (per author) and bookmarked (per viewer) statuses.
+type CollectionRepository interface {
+	Pin(ctx context.Context, actor, uri string, at time.Time) error
+	Unpin(ctx context.Context, actor, uri string) error
+	// Pins returns an actor's pinned statuses, newest pin first.
+	Pins(ctx context.Context, actor string) ([]TimelineEntry, error)
+	Bookmark(ctx context.Context, actor, uri string, at time.Time) error
+	Unbookmark(ctx context.Context, actor, uri string) error
+	Bookmarks(ctx context.Context, actor string, before time.Time, limit int) ([]TimelineEntry, error)
 }
 
 // StatusRepository is the read side that hydrates local posts and remote notes.

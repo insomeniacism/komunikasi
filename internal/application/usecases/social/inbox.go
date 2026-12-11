@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/insomeniacism/komunikasi/internal/application/usecases/federation"
 	domerrors "github.com/insomeniacism/komunikasi/internal/entities/errors"
@@ -257,6 +258,19 @@ func (s *Service) onUpdate(ctx context.Context, actor string, raw json.RawMessag
 			return nil
 		}
 		if note, addressed := doc.toRemoteNote(); note != nil && note.Actor == actor {
+			if note.Content != existing.Content || note.ContentWarning != existing.ContentWarning || note.Sensitive != existing.Sensitive {
+				prev := existing.Published
+				if existing.EditedAt != nil {
+					prev = *existing.EditedAt
+				}
+				_ = s.Meta.AddEdit(ctx, note.URI, models.StatusEdit{Content: existing.Content, ContentWarning: existing.ContentWarning,
+					Sensitive: existing.Sensitive, CreatedAt: prev})
+				edited := s.now()
+				if t, err := time.Parse(time.RFC3339, doc.Updated); err == nil && !t.After(s.now()) {
+					edited = t.UTC()
+				}
+				note.EditedAt = &edited
+			}
 			return s.storeNote(ctx, note, addressed)
 		}
 	}

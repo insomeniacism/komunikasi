@@ -31,8 +31,8 @@ internal/entities        (Domain models & sentinel errors, zero external imports
 
 - **Federation (ActivityPub)**: follow / unfollow local and remote accounts (Mastodon, Pleroma/Akkoma, Misskey, GoToSocial, …), signed delivery with retry queue, shared inbox, incoming `Create` / `Update` / `Delete` / `Like` / `EmojiReact` / `Announce` / `Undo` / `Accept` / `Reject` / `Block` / `Flag`.
 - **Timelines**: Following (home), Local, Federated, hashtags and direct messages, with "Load more" pagination.
-- **Notes**: visibility `public` / `unlisted` / `followers` / `direct`, content warnings, replies (also to remote notes), `@user@domain` mentions, `#hashtags`, up to 4 images with alt text and a sensitive flag, polls (2–4 options, single or multiple choice), delete (federated as `Delete`/`Tombstone`).
-- **Interactions**: like, boost, emoji reactions (Pleroma `EmojiReact`, Misskey reactions accepted), poll votes, thread view.
+- **Notes**: visibility `public` / `unlisted` / `followers` / `direct`, content warnings, replies (also to remote notes), `@user@domain` mentions, `#hashtags`, up to 4 images with alt text and a sensitive flag, polls (2–4 options, single or multiple choice), edit with version history (federated as `Update`), delete (federated as `Delete`/`Tombstone`).
+- **Interactions**: like, boost, emoji reactions (Pleroma `EmojiReact`, Misskey reactions accepted), poll votes, thread view, bookmarks, pinning up to 5 notes on your profile (federated `featured` collection).
 - **Accounts**: avatars, locked accounts with follow requests, block (federated), mute, report (optionally forwarded to the remote server as `Flag`).
 - **Search**: accounts (`@user@domain` via WebFinger), notes, hashtags, note URLs; trending hashtags.
 - **Notifications**: follow, follow request, like, boost, reaction, mention, reply, with unread badge.
@@ -48,6 +48,7 @@ internal/entities        (Domain models & sentinel errors, zero external imports
 | `/search/` | Accounts, notes and hashtags (`@user@domain`, `#tag`, text or a note URL) |
 | `/tags/?tag=…` | Hashtag timeline |
 | `/messages/` | Direct messages |
+| `/bookmarks/` | Saved notes |
 | `/notifications/` | Notifications and follow requests |
 | `/settings/` | Profile, avatar, locked account, blocked and muted accounts |
 | `/admin/` | Moderation (staff only): reports, users, domain blocks, relays |

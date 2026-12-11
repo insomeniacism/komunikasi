@@ -1119,6 +1119,68 @@ a.avatar:hover {
   fill: currentColor;
 }
 
+.act-bookmark.is-on,
+.act-bookmark:hover,
+.act-pin.is-on,
+.act-pin:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.act-bookmark.is-on svg,
+.act-pin.is-on svg {
+  fill: currentColor;
+}
+
+.post-edited {
+  font-size: 13px;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.post-edited:hover {
+  text-decoration: underline;
+}
+
+.edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.edit-form textarea {
+  resize: vertical;
+}
+
+.edit-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.edit-history {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.edit-history-title {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.edit-version + .edit-version {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
 .post-actions {
   gap: 14px;
   flex-wrap: wrap;

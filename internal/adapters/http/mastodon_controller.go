@@ -215,7 +215,7 @@ func (c *MastodonController) instanceStats(ctx context.Context) obj {
 
 func (c *MastodonController) configuration() obj {
 	return obj{
-		"accounts": obj{"max_featured_tags": 0, "max_pinned_statuses": 0},
+		"accounts": obj{"max_featured_tags": 0, "max_pinned_statuses": 5},
 		"statuses": obj{"max_characters": 500, "max_media_attachments": 4, "characters_reserved_per_url": 23},
 		"media_attachments": obj{
 			"supported_mime_types":   []string{"image/jpeg", "image/png", "image/gif", "image/webp"},
@@ -411,7 +411,12 @@ func (c *MastodonController) AccountStatuses(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if p.Bool("pinned") {
-		writeJSON(w, http.StatusOK, []any{})
+		list, err := c.social.PinnedStatuses(r.Context(), c.viewer(r), uri)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		c.writeStatuses(w, r, list, page{limit: 40}, false)
 		return
 	}
 	pg := readPage(p)
@@ -717,6 +722,112 @@ func (c *MastodonController) DeleteStatus(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, body)
 }
 
+// EditStatus implements PUT /api/v1/statuses/{id} (text, spoiler_text, sensitive).
+func (c *MastodonController) EditStatus(w http.ResponseWriter, r *http.Request) {
+	u := c.require(w, r)
+	if u == nil {
+		return
+	}
+	p := c.params(w, r)
+	if p == nil {
+		return
+	}
+	uri, ok := c.statusURI(w, r)
+	if !ok {
+		return
+	}
+	st, err := c.social.Status(r.Context(), u, uri)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !st.Local || st.ID == "" {
+		writeError(w, domerrors.ErrForbidden)
+		return
+	}
+	in := posts.EditPostInput{Content: st.Content, ContentWarning: st.ContentWarning, Sensitive: st.Sensitive}
+	if p.Has("status") {
+		in.Content = p.Get("status")
+	}
+	if p.Has("spoiler_text") {
+		in.ContentWarning = p.Get("spoiler_text")
+	}
+	if p.Has("sensitive") {
+		in.Sensitive = p.Bool("sensitive")
+	}
+	if _, err := c.posts.Edit(r.Context(), u, st.ID, in); err != nil {
+		writeError(w, err)
+		return
+	}
+	st, err = c.social.Status(r.Context(), u, uri)
+	c.writeStatus(w, r, st, err)
+}
+
+func (c *MastodonController) StatusHistory(w http.ResponseWriter, r *http.Request) {
+	uri, ok := c.statusURI(w, r)
+	if !ok {
+		return
+	}
+	st, edits, err := c.social.History(r.Context(), c.viewer(r), uri)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	v := c.view()
+	if err := v.prepare(r.Context(), []*models.Status{st}, nil); err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]obj, 0, len(edits))
+	for i, e := range edits {
+		media := []obj{}
+		if i == len(edits)-1 {
+			for _, a := range st.Attachments {
+				media = append(media, v.attachment(a))
+			}
+		}
+		out = append(out, obj{"content": social.NoteContentHTML(e.Content, nil), "spoiler_text": e.ContentWarning,
+			"sensitive": e.Sensitive, "created_at": ts(e.CreatedAt), "account": v.account(st.Author),
+			"media_attachments": media, "emojis": []any{}, "poll": nil})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (c *MastodonController) StatusSource(w http.ResponseWriter, r *http.Request) {
+	u := c.require(w, r)
+	if u == nil {
+		return
+	}
+	uri, ok := c.statusURI(w, r)
+	if !ok {
+		return
+	}
+	st, err := c.social.Status(r.Context(), u, uri)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, obj{"id": r.PathValue("id"), "text": st.Content, "spoiler_text": st.ContentWarning})
+}
+
+func (c *MastodonController) Bookmarks(w http.ResponseWriter, r *http.Request) {
+	u := c.require(w, r)
+	if u == nil {
+		return
+	}
+	p := c.params(w, r)
+	if p == nil {
+		return
+	}
+	pg := readPage(p)
+	list, err := c.social.Bookmarks(r.Context(), u, pg.before, pg.limit)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	c.writeStatuses(w, r, list, pg, false)
+}
+
 // StatusAction handles favourite/unfavourite/reblog/unreblog and bookmark stubs.
 func (c *MastodonController) StatusAction(w http.ResponseWriter, r *http.Request) {
 	u := c.require(w, r)
@@ -739,7 +850,15 @@ func (c *MastodonController) StatusAction(w http.ResponseWriter, r *http.Request
 		st, err = c.social.Boost(ctx, u, uri)
 	case "unreblog":
 		st, err = c.social.Unboost(ctx, u, uri)
-	case "bookmark", "unbookmark", "mute", "unmute", "pin", "unpin":
+	case "bookmark":
+		st, err = c.social.Bookmark(ctx, u, uri)
+	case "unbookmark":
+		st, err = c.social.Unbookmark(ctx, u, uri)
+	case "pin":
+		st, err = c.social.Pin(ctx, u, uri)
+	case "unpin":
+		st, err = c.social.Unpin(ctx, u, uri)
+	case "mute", "unmute":
 		st, err = c.social.Status(ctx, u, uri)
 	default:
 		writeError(w, domerrors.ErrNotFound)
@@ -1140,6 +1259,9 @@ func (c *MastodonController) Routes(o *OAuthController) map[string]http.HandlerF
 		"POST /api/v1/statuses":                                  c.CreateStatus,
 		"GET /api/v1/statuses/{id}":                              c.GetStatus,
 		"DELETE /api/v1/statuses/{id}":                           c.DeleteStatus,
+		"PUT /api/v1/statuses/{id}":                              c.EditStatus,
+		"GET /api/v1/statuses/{id}/history":                      c.StatusHistory,
+		"GET /api/v1/statuses/{id}/source":                       c.StatusSource,
 		"GET /api/v1/statuses/{id}/context":                      c.StatusContext,
 		"POST /api/v1/statuses/{id}/{action}":                    c.StatusAction,
 		"GET /api/v1/statuses/{id}/favourited_by":                EmptyList,
@@ -1178,7 +1300,7 @@ func (c *MastodonController) Routes(o *OAuthController) map[string]http.HandlerF
 		"GET /api/v1/followed_tags":                              EmptyList,
 		"GET /api/v1/featured_tags":                              EmptyList,
 		"GET /api/v1/conversations":                              EmptyList,
-		"GET /api/v1/bookmarks":                                  EmptyList,
+		"GET /api/v1/bookmarks":                                  c.Bookmarks,
 		"GET /api/v1/favourites":                                 EmptyList,
 		"GET /api/v1/endorsements":                               EmptyList,
 		"GET /api/v1/suggestions":                                EmptyList,

@@ -111,3 +111,29 @@ func (c *PostController) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
+
+// Edit implements PUT /api/v1/posts/{id} ({content, content_warning, sensitive}).
+func (c *PostController) Edit(w http.ResponseWriter, r *http.Request) {
+	user, err := c.auth.currentUser(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var body struct {
+		Content        string `json:"content"`
+		ContentWarning string `json:"content_warning"`
+		Sensitive      bool   `json:"sensitive"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, domerrors.ErrValidation)
+		return
+	}
+	post, err := c.posts.Edit(r.Context(), user, r.PathValue("id"), posts.EditPostInput{
+		Content: body.Content, ContentWarning: body.ContentWarning, Sensitive: body.Sensitive,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"post": post})
+}

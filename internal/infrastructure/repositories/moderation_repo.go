@@ -181,6 +181,9 @@ func (r *MariaMetaRepository) DeleteStatus(ctx context.Context, uri string) erro
 		`DELETE FROM notifications WHERE object = ?`,
 		`DELETE FROM attachments WHERE status_uri = ? AND file_name = ''`,
 		`DELETE FROM reactions WHERE object = ?`,
+		`DELETE FROM status_edits WHERE uri = ?`,
+		`DELETE FROM pins WHERE uri = ?`,
+		`DELETE FROM bookmarks WHERE uri = ?`,
 		`DELETE FROM polls WHERE status_uri = ?`,
 		`DELETE FROM poll_votes WHERE status_uri = ?`,
 	} {
@@ -221,4 +224,28 @@ func (r *MariaMetaRepository) SearchTags(ctx context.Context, prefix string, lim
 // likeEscape escapes LIKE wildcards in user input.
 func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+func (r *MariaMetaRepository) AddEdit(ctx context.Context, uri string, e models.StatusEdit) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO status_edits (uri, content, content_warning, is_sensitive, created_at) VALUES (?, ?, ?, ?, ?)`,
+		uri, e.Content, e.ContentWarning, e.Sensitive, e.CreatedAt)
+	return err
+}
+
+func (r *MariaMetaRepository) Edits(ctx context.Context, uri string) ([]models.StatusEdit, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT content, content_warning, is_sensitive, created_at FROM status_edits
+		WHERE uri = ? ORDER BY id LIMIT 100`, uri)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.StatusEdit, 0)
+	for rows.Next() {
+		var e models.StatusEdit
+		if err := rows.Scan(&e.Content, &e.ContentWarning, &e.Sensitive, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }

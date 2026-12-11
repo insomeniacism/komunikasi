@@ -102,6 +102,7 @@ type RemoteNote struct {
 	InReplyTo      string
 	Visibility     string
 	Published      time.Time
+	EditedAt       *time.Time
 	Sensitive      bool
 	Poll           *Poll
 	Tags           []string     // hashtags (stored separately)
@@ -135,11 +136,14 @@ type Status struct {
 	Reactions      []ReactionCount `json:"reactions"`
 	Poll           *Poll           `json:"poll,omitempty"`
 	CreatedAt      time.Time       `json:"created_at"`
+	EditedAt       *time.Time      `json:"edited_at,omitempty"`
 	Likes          int             `json:"likes"`
 	Boosts         int             `json:"boosts"`
 	Replies        int             `json:"replies"`
 	Liked          bool            `json:"liked"`
 	Boosted        bool            `json:"boosted"`
+	Pinned         bool            `json:"pinned"`
+	Bookmarked     bool            `json:"bookmarked"`
 	BoostedBy      *Author         `json:"boosted_by,omitempty"`
 	SortAt         time.Time       `json:"sort_at"`
 }

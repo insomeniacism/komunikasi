@@ -91,6 +91,12 @@ func (uc *UseCases) Describe(ctx context.Context, user *models.User, id, descrip
 	return uc.repo.UpdateDescription(ctx, user.ID, id, desc)
 }
 
+// HasMedia reports whether a status has attachments.
+func (uc *UseCases) HasMedia(ctx context.Context, uri string) bool {
+	m, err := uc.repo.ForStatuses(ctx, []string{uri})
+	return err == nil && len(m[uri]) > 0
+}
+
 // Get returns one of the user's uploads that is not attached to a note yet.
 func (uc *UseCases) Get(ctx context.Context, user *models.User, id string) (*models.Attachment, error) {
 	list, err := uc.repo.FindUnattached(ctx, user.ID, []string{id})

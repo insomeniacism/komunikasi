@@ -26,6 +26,8 @@ type Publisher interface {
 	ResolveMentions(ctx context.Context, author *models.User, content string) []models.Mention
 	Published(ctx context.Context, author *models.User, post *models.Post)
 	Deleted(ctx context.Context, author *models.User, post *models.Post)
+	// Edited federates an edit; before is the previous version.
+	Edited(ctx context.Context, author *models.User, before, after *models.Post)
 }
 
 const maxContentWarningRunes = 200
@@ -35,6 +37,7 @@ type MediaService interface {
 	Claim(ctx context.Context, userID string, ids []string) ([]models.Attachment, error)
 	Attach(ctx context.Context, ids []string, statusURI string) error
 	DeleteForStatus(ctx context.Context, uri string)
+	HasMedia(ctx context.Context, uri string) bool
 }
 
 type PostUseCases struct {
@@ -194,6 +197,59 @@ func (uc *PostUseCases) Create(ctx context.Context, input CreatePostInput) (*mod
 }
 
 // Delete removes the author's own post and federates the deletion.
+// EditPostInput is the editable part of a post.
+type EditPostInput struct {
+	Content        string
+	ContentWarning string
+	Sensitive      bool
+}
+
+// Edit changes the text, content warning and sensitivity of the author's post.
+func (uc *PostUseCases) Edit(ctx context.Context, author *models.User, id string, input EditPostInput) (*models.Post, error) {
+	post, err := uc.posts.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if author == nil || post.UserID != author.ID {
+		return nil, domerrors.ErrForbidden
+	}
+	content := strings.TrimSpace(input.Content)
+	minRunes := 1
+	if uc.media != nil && uc.media.HasMedia(ctx, post.URI) {
+		minRunes = 0
+	}
+	if n := len([]rune(content)); n < minRunes || n > maxContentRunes {
+		return nil, fmt.Errorf("%w: content must be 1-%d characters", domerrors.ErrValidation, maxContentRunes)
+	}
+	cw := strings.TrimSpace(input.ContentWarning)
+	if len([]rune(cw)) > maxContentWarningRunes {
+		return nil, fmt.Errorf("%w: content warning must be at most %d characters", domerrors.ErrValidation, maxContentWarningRunes)
+	}
+	if content == post.Content && cw == post.ContentWarning && (input.Sensitive || cw != "") == post.Sensitive {
+		return post, nil
+	}
+	before := *post
+	now := time.Now().UTC()
+	post.Content, post.ContentWarning, post.Sensitive = content, cw, input.Sensitive || cw != ""
+	post.EditedAt, post.UpdatedAt = &now, now
+	if uc.publisher != nil {
+		post.Mentions = uc.publisher.ResolveMentions(ctx, author, content)
+	}
+	if post.Visibility == models.VisibilityDirect && len(post.Mentions) == 0 {
+		return nil, fmt.Errorf("%w: direct messages must mention at least one account", domerrors.ErrValidation)
+	}
+	if err := uc.posts.Update(ctx, post); err != nil {
+		return nil, err
+	}
+	if uc.cache != nil {
+		_ = uc.cache.Delete(ctx, publicTimelineCacheKey)
+	}
+	if uc.publisher != nil {
+		uc.publisher.Edited(context.WithoutCancel(ctx), author, &before, post)
+	}
+	return post, nil
+}
+
 // SetUsers lets moderators delete notes of other local users.
 func (uc *PostUseCases) SetUsers(users repositories.UserRepository) { uc.users = users }
 

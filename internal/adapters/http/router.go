@@ -95,6 +95,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 		handle("POST /api/v1/statuses/react", sc.React)
 		handle("DELETE /api/v1/statuses/react", sc.React)
 		handle("POST /api/v1/statuses/vote", sc.Vote)
+		handle("GET /api/v1/statuses/history", sc.History)
+		handle("POST /api/v1/statuses/pin", sc.Pin)
+		handle("DELETE /api/v1/statuses/pin", sc.Pin)
+		handle("POST /api/v1/statuses/bookmark", sc.Bookmark)
+		handle("DELETE /api/v1/statuses/bookmark", sc.Bookmark)
+		handle("GET /api/v1/timelines/bookmarks", sc.BookmarkTimeline)
 		handle("POST /api/v1/statuses/boost", sc.Boost)
 		handle("DELETE /api/v1/statuses/boost", sc.Boost)
 		handle("GET /api/v1/notifications", sc.Notifications)
@@ -121,6 +127,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	handle("POST /api/v1/posts", deps.Posts.Create)
 	handle("GET /api/v1/posts/{id}", deps.Posts.GetByID)
 	handle("DELETE /api/v1/posts/{id}", deps.Posts.Delete)
+	handle("PUT /api/v1/posts/{id}", deps.Posts.Edit)
 	handle("GET /api/v1/users/{username}/posts", deps.Posts.UserPosts)
 
 	for pattern, h := range mastoRoutes {
@@ -134,6 +141,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	mux.HandleFunc("GET /users/{username}", deps.ActivityPub.Actor)
 	mux.HandleFunc("GET /users/{username}/outbox", deps.ActivityPub.Outbox)
 	mux.HandleFunc("GET /users/{username}/followers", deps.ActivityPub.Followers)
+	mux.HandleFunc("GET /users/{username}/collections/featured", deps.ActivityPub.Featured)
 	mux.HandleFunc("GET /users/{username}/following", deps.ActivityPub.Following)
 	mux.HandleFunc("POST /users/{username}/inbox", deps.ActivityPub.Inbox)
 	mux.HandleFunc("POST /inbox", deps.ActivityPub.Inbox)

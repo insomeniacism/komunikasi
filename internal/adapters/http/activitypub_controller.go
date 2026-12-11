@@ -332,3 +332,18 @@ func (c *ActivityPubController) NoteByID(w http.ResponseWriter, r *http.Request,
 	writeActivity(w, c.social.NoteDocument(r.Context(), post))
 	return true
 }
+
+// Featured serves the collection of a user's pinned notes.
+func (c *ActivityPubController) Featured(w http.ResponseWriter, r *http.Request) {
+	user, err := c.users.GetByUsername(r.Context(), r.PathValue("username"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	doc, err := c.social.FeaturedCollection(r.Context(), user)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeActivity(w, doc)
+}

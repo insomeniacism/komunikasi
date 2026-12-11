@@ -155,7 +155,11 @@ import Icon from '../components/Icon.astro';
     page.reset();
     if (next === 'notes') {
       list.onclick = null;
-      await renderStatuses(list, account.statuses, { empty: account.author.local ? 'No notes yet.' : 'No public notes fetched from this account yet.' });
+      const pinned = account.pinned || [];
+      await renderStatuses(list, [...pinned, ...account.statuses], {
+        showPinned: true,
+        empty: account.author.local ? 'No notes yet.' : 'No public notes fetched from this account yet.',
+      });
       page.set(account.statuses);
       return;
     }

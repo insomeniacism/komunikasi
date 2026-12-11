@@ -145,6 +145,28 @@ func (c *SocialController) Like(w http.ResponseWriter, r *http.Request) {
 	c.interact(w, r, c.social.Like, c.social.Unlike)
 }
 
+func (c *SocialController) Pin(w http.ResponseWriter, r *http.Request) {
+	c.interact(w, r, c.social.Pin, c.social.Unpin)
+}
+
+func (c *SocialController) Bookmark(w http.ResponseWriter, r *http.Request) {
+	c.interact(w, r, c.social.Bookmark, c.social.Unbookmark)
+}
+
+// BookmarkTimeline implements GET /api/v1/timelines/bookmarks.
+func (c *SocialController) BookmarkTimeline(w http.ResponseWriter, r *http.Request) {
+	u := c.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	items, err := c.social.Bookmarks(r.Context(), u, queryTime(r, "before"), queryLimit(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (c *SocialController) Boost(w http.ResponseWriter, r *http.Request) {
 	c.interact(w, r, c.social.Boost, c.social.Unboost)
 }
@@ -423,4 +445,19 @@ func (c *SocialController) TrendingTags(w http.ResponseWriter, r *http.Request) 
 // TagRedirect sends /tags/{tag} (hashtag links in federated HTML) to the tag page.
 func (c *SocialController) TagRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/tags/?tag="+url.QueryEscape(r.PathValue("tag")), http.StatusFound)
+}
+
+// History lists the versions of an edited status (?uri= or ?id=), oldest first.
+func (c *SocialController) History(w http.ResponseWriter, r *http.Request) {
+	viewer := c.auth.optionalUser(r)
+	uri, ok := c.statusURI(w, r, viewer)
+	if !ok {
+		return
+	}
+	_, edits, err := c.social.History(r.Context(), viewer, uri)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": edits})
 }

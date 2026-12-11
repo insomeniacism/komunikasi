@@ -36,7 +36,7 @@ func (r *MariaPostRepository) Create(ctx context.Context, p *models.Post) error 
 }
 
 const postSelect = `SELECT p.id, p.user_id, u.username, u.display_name, p.content, p.uri, p.url, p.visibility, p.reply_to_id,
-	p.content_warning, p.in_reply_to, p.mentions, p.is_sensitive, p.created_at, p.updated_at
+	p.content_warning, p.in_reply_to, p.mentions, p.is_sensitive, p.created_at, p.updated_at, p.edited_at
 	FROM posts p
 	JOIN users u ON u.id = p.user_id `
 
@@ -72,6 +72,16 @@ func (r *MariaPostRepository) Delete(ctx context.Context, id string) error {
 	return err
 }
 
+func (r *MariaPostRepository) Update(ctx context.Context, p *models.Post) error {
+	mentions, err := json.Marshal(p.Mentions)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.ExecContext(ctx, `UPDATE posts SET content = ?, content_warning = ?, is_sensitive = ?, mentions = ?,
+		edited_at = ?, updated_at = ? WHERE id = ?`, p.Content, p.ContentWarning, p.Sensitive, string(mentions), p.EditedAt, p.UpdatedAt, p.ID)
+	return err
+}
+
 func (r *MariaPostRepository) Count(ctx context.Context) (int, error) {
 	var n int
 	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts`).Scan(&n)
@@ -103,13 +113,18 @@ type rowScanner interface {
 func scanPost(row rowScanner) (*models.Post, error) {
 	var p models.Post
 	var replyTo, mentions sql.NullString
+	var edited sql.NullTime
 	err := row.Scan(
 		&p.ID, &p.UserID, &p.AuthorUsername, &p.AuthorName, &p.Content,
 		&p.URI, &p.URL, &p.Visibility, &replyTo, &p.ContentWarning, &p.InReplyTo, &mentions,
-		&p.Sensitive, &p.CreatedAt, &p.UpdatedAt,
+		&p.Sensitive, &p.CreatedAt, &p.UpdatedAt, &edited,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if edited.Valid {
+		t := edited.Time
+		p.EditedAt = &t
 	}
 	p.ReplyToID = replyTo.String
 	if mentions.Valid && mentions.String != "" && mentions.String != "null" {

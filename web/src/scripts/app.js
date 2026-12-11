@@ -145,6 +145,9 @@ const ICONS = {
   like: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+  pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
 };
 export const icon = (name) =>
@@ -214,9 +217,13 @@ function pollHTML(s, own) {
     '<div class="poll-foot"><button type="button" class="btn-outline btn-xs" data-act="vote">Vote</button>' + meta + '</div></div>';
 }
 
-function statusHTML(s, { large = false, viewer = null } = {}) {
+function statusHTML(s, { large = false, viewer = null, showPinned = false } = {}) {
   const a = s.author;
   const own = viewer && a.local && a.username === viewer.username;
+  const pinnedTag = showPinned && s.pinned ? '<div class="boost-tag">' + icon('pin') + 'Pinned</div>' : '';
+  const edited = s.edited_at
+    ? '<button type="button" class="post-edited" data-act="history" title="Edited ' + esc(new Date(s.edited_at).toLocaleString()) + '">· edited</button>'
+    : '';
   const vis = s.visibility !== 'public' ? '<span class="vis-pill vis-' + esc(s.visibility) + '">' + esc(s.visibility === 'direct' ? 'direct message' : s.visibility) + '</span>' : '';
   const booster = s.boosted_by
     ? '<a class="boost-tag" href="' + profilePath(s.boosted_by) + '">' + icon('boost') + esc(s.boosted_by.display_name || s.boosted_by.username) + ' boosted</a>'
@@ -227,19 +234,22 @@ function statusHTML(s, { large = false, viewer = null } = {}) {
   const canBoost = s.visibility === 'public' || s.visibility === 'unlisted';
   return (
     '<article class="post-card' + (large ? ' is-large' : '') + '" data-uri="' + esc(s.uri) + '">' +
-    booster +
+    pinnedTag + booster +
     '<div class="post-row">' + avatarHTML(a, 'avatar', profilePath(a)) +
     '<div class="post-main"><div class="post-head">' +
     '<a class="post-author" href="' + profilePath(a) + '">' + esc(a.display_name || a.username) + '</a>' +
     '<span class="post-handle">@' + esc(a.acct) + '</span>' +
     '<a class="post-time" href="' + statusPath(s) + '" title="' + esc(new Date(s.created_at).toLocaleString()) + '">· ' + esc(relTime(s.created_at)) + '</a>' +
-    vis + '</div>' + reply + body + (s.content_warning ? '' : mediaHTML(s)) + pollHTML(s, own) + reactionsHTML(s) +
+    edited + vis + '</div>' + reply + body + (s.content_warning ? '' : mediaHTML(s)) + pollHTML(s, own) + reactionsHTML(s) +
     '<div class="post-actions">' +
     '<button type="button" class="action-btn" data-act="reply" aria-label="Reply">' + icon('reply') + count(s.replies) + '</button>' +
     '<button type="button" class="action-btn act-boost' + (s.boosted ? ' is-on' : '') + '" data-act="boost" aria-label="Boost" aria-pressed="' + s.boosted + '"' + (canBoost ? '' : ' disabled') + '>' + icon('boost') + count(s.boosts) + '</button>' +
     '<button type="button" class="action-btn act-like' + (s.liked ? ' is-on' : '') + '" data-act="like" aria-label="Like" aria-pressed="' + s.liked + '">' + icon('like') + count(s.likes) + '</button>' +
     '<button type="button" class="action-btn act-react" data-act="react-open" aria-label="React" title="React">☺+</button>' +
+    '<button type="button" class="action-btn act-bookmark' + (s.bookmarked ? ' is-on' : '') + '" data-act="bookmark" aria-label="Bookmark" title="Bookmark" aria-pressed="' + !!s.bookmarked + '">' + icon('bookmark') + '</button>' +
     '<button type="button" class="action-btn" data-act="copy" aria-label="Copy link">' + icon('link') + '</button>' +
+    (own && canBoost ? '<button type="button" class="action-btn act-pin' + (s.pinned ? ' is-on' : '') + '" data-act="pin" aria-label="' + (s.pinned ? 'Unpin from profile' : 'Pin to profile') + '" title="' + (s.pinned ? 'Unpin from profile' : 'Pin to profile') + '" aria-pressed="' + !!s.pinned + '">' + icon('pin') + '</button>' : '') +
+    (own && s.id ? '<button type="button" class="action-btn" data-act="edit" aria-label="Edit" title="Edit">' + icon('edit') + '</button>' : '') +
     (own ? '<button type="button" class="action-btn act-delete" data-act="delete" aria-label="Delete">' + icon('trash') + '</button>' : '') +
     (!s.local && safeURL(s.url) ? '<a class="action-btn" href="' + esc(safeURL(s.url)) + '" target="_blank" rel="noopener noreferrer nofollow" title="Open original">↗</a>' : '') +
     '</div></div></div></article>'
@@ -260,7 +270,7 @@ export async function renderStatuses(container, statuses, opts = {}) {
     emptyState(container, opts.empty || 'Nothing here yet.');
     return;
   }
-  const html = statuses.map((s) => statusHTML(s, { large: opts.large, viewer })).join('');
+  const html = statuses.map((s) => statusHTML(s, { large: opts.large, viewer, showPinned: opts.showPinned })).join('');
   if (opts.append) container.insertAdjacentHTML('beforeend', html);
   else container.innerHTML = html;
 
@@ -277,6 +287,23 @@ export async function renderStatuses(container, statuses, opts = {}) {
     if (act === 'reveal') {
       btn.parentElement.classList.remove('is-sensitive');
       btn.remove();
+      return;
+    }
+    if (act === 'history') {
+      const open = card.querySelector('.edit-history');
+      if (open) return open.remove();
+      try {
+        const { items } = await api('/api/v1/statuses/history?uri=' + encodeURIComponent(s.uri));
+        const box = document.createElement('div');
+        box.className = 'edit-history';
+        box.innerHTML = '<div class="edit-history-title">Edit history</div>' + items.slice().reverse().map((v, i) =>
+          '<div class="edit-version"><div class="muted">' + (i === 0 ? 'Current · ' : '') + esc(new Date(v.created_at).toLocaleString()) + '</div>' +
+          (v.content_warning ? '<div class="muted">CW: ' + esc(v.content_warning) + '</div>' : '') +
+          '<p class="post-text">' + richText(v.content, s.local) + '</p></div>').join('');
+        card.querySelector('.post-main').appendChild(box);
+      } catch (err) {
+        toast(err.message);
+      }
       return;
     }
     if (act === 'copy') {
@@ -298,7 +325,7 @@ export async function renderStatuses(container, statuses, opts = {}) {
     const refresh = async (status) => {
       Object.assign(s, status);
       const fresh = document.createElement('div');
-      fresh.innerHTML = statusHTML(s, { large: opts.large, viewer: await me });
+      fresh.innerHTML = statusHTML(s, { large: opts.large, viewer: await me, showPinned: opts.showPinned });
       card.replaceWith(fresh.firstChild);
     };
     if (act === 'react-open') {
@@ -321,6 +348,56 @@ export async function renderStatuses(container, statuses, opts = {}) {
           res = await api('/api/v1/statuses/vote?uri=' + encodeURIComponent(s.uri), { method: 'POST', body: { choices } });
         }
         await refresh(res.status);
+      } catch (err) {
+        toast(err.message);
+        btn.disabled = false;
+      }
+      return;
+    }
+    if (act === 'edit') {
+      if (card.querySelector('.edit-form')) return;
+      const form = document.createElement('form');
+      form.className = 'edit-form';
+      form.innerHTML = '<input class="field-input" name="cw" maxlength="200" placeholder="Content warning (optional)">' +
+        '<textarea class="field-input" name="content" rows="4" maxlength="5000"></textarea>' +
+        '<div class="edit-form-actions"><button type="button" class="btn-outline btn-xs" data-cancel>Cancel</button>' +
+        '<button type="submit" class="btn-pill btn-sm">Save</button></div>';
+      form.cw.value = s.content_warning || '';
+      form.content.value = s.content || '';
+      const textEl = card.querySelector('.post-text, details.cw');
+      textEl?.classList.add('hidden');
+      textEl?.after(form);
+      form.content.focus();
+      form.querySelector('[data-cancel]').onclick = () => {
+        form.remove();
+        textEl?.classList.remove('hidden');
+      };
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const save = form.querySelector('button[type=submit]');
+        save.disabled = true;
+        try {
+          await api('/api/v1/posts/' + encodeURIComponent(s.id), {
+            method: 'PUT',
+            body: { content: form.content.value, content_warning: form.cw.value, sensitive: !!s.sensitive },
+          });
+          const { status } = await api('/api/v1/statuses?uri=' + encodeURIComponent(s.uri));
+          await refresh(status);
+          toast('Note updated');
+        } catch (err) {
+          toast(err.message);
+          save.disabled = false;
+        }
+      };
+      return;
+    }
+    if (act === 'bookmark' || act === 'pin') {
+      const on = act === 'pin' ? s.pinned : s.bookmarked;
+      btn.disabled = true;
+      try {
+        const { status } = await api('/api/v1/statuses/' + act + '?uri=' + encodeURIComponent(s.uri), { method: on ? 'DELETE' : 'POST' });
+        await refresh(status);
+        toast(act === 'pin' ? (on ? 'Unpinned' : 'Pinned to profile') : on ? 'Bookmark removed' : 'Bookmarked');
       } catch (err) {
         toast(err.message);
         btn.disabled = false;

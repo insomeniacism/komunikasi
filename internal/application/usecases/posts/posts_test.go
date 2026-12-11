@@ -192,3 +192,36 @@ func TestFollowersOnlyPostsHiddenFromOthers(t *testing.T) {
 		t.Fatalf("author should read own post: %v", err)
 	}
 }
+
+func (r *fakePostRepo) Update(_ context.Context, p *models.Post) error {
+	for i, it := range r.items {
+		if it.ID == p.ID {
+			r.items[i] = p
+		}
+	}
+	return nil
+}
+
+func TestEditPost(t *testing.T) {
+	repo := &fakePostRepo{}
+	uc := NewPostUseCases(repo, nil, "komunikasi.insm.web.id")
+	author := &models.User{ID: "u1", Username: "r"}
+	other := &models.User{ID: "u2", Username: "x"}
+	post, err := uc.Create(context.Background(), CreatePostInput{Author: author, Content: "halo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.Edit(context.Background(), other, post.ID, EditPostInput{Content: "hack"}); !errors.Is(err, domerrors.ErrForbidden) {
+		t.Fatalf("expected forbidden, got %v", err)
+	}
+	if _, err := uc.Edit(context.Background(), author, post.ID, EditPostInput{Content: "  "}); !errors.Is(err, domerrors.ErrValidation) {
+		t.Fatalf("expected validation error, got %v", err)
+	}
+	edited, err := uc.Edit(context.Background(), author, post.ID, EditPostInput{Content: "halo dunia", ContentWarning: "cw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.Content != "halo dunia" || edited.EditedAt == nil || !edited.Sensitive {
+		t.Fatalf("unexpected edit result %+v", edited)
+	}
+}

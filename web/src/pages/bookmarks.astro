@@ -1,0 +1,37 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Bookmarks · komunikasi" active="bookmarks">
+  <header class="feed-header">
+    <div class="feed-header-top">
+      <h1 class="feed-title grow">Bookmarks</h1>
+    </div>
+  </header>
+  <p class="muted page-hint">Notes you saved. Only you can see your bookmarks.</p>
+  <section id="bookmark-list" aria-live="polite">
+    <div class="empty-state">Loading…</div>
+  </section>
+</Base>
+
+<script>
+  import { $, api, me, goLogin, renderStatuses, emptyState, pager } from '../scripts/app.js';
+
+  const list = $('bookmark-list');
+  const page = pager(list, async (last) => {
+    const { items } = await api('/api/v1/timelines/bookmarks?before=' + encodeURIComponent(last.sort_at));
+    await renderStatuses(list, items, { append: true });
+    return items;
+  });
+
+  me.then(async (u) => {
+    if (!u) return goLogin();
+    try {
+      const { items } = await api('/api/v1/timelines/bookmarks');
+      await renderStatuses(list, items, { empty: 'No bookmarks yet. Use the bookmark button on a note to save it.' });
+      page.set(items);
+    } catch (err) {
+      emptyState(list, err.message);
+    }
+  });
+</script>

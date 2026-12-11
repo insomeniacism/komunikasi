@@ -114,6 +114,7 @@ func main() {
 		Attachments:   attachmentRepo,
 		Reactions:     repositories.NewMariaReactionRepository(sqlDB),
 		Polls:         repositories.NewMariaPollRepository(sqlDB),
+		Collections:   repositories.NewMariaCollectionRepository(sqlDB),
 		Admin:         adminRepo,
 		Fetcher:       fedClient,
 		Deliverer:     fedClient,

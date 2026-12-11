@@ -210,7 +210,7 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 	ph, args := placeholders(uris)
 
 	rows, err := r.db.QueryContext(ctx, `SELECT p.id, p.uri, p.url, p.content, p.content_warning, p.visibility,
-		p.in_reply_to, p.is_sensitive, p.created_at, u.username, u.display_name, u.avatar_url
+		p.in_reply_to, p.is_sensitive, p.created_at, p.edited_at, u.username, u.display_name, u.avatar_url
 		FROM posts p JOIN users u ON u.id = p.user_id WHERE p.uri IN (`+ph+`)`, args...)
 	if err != nil {
 		return nil, err
@@ -218,18 +218,23 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 	for rows.Next() {
 		s := &models.Status{Local: true}
 		var username, display, avatar string
+		var edited sql.NullTime
 		if err := rows.Scan(&s.ID, &s.URI, &s.URL, &s.Content, &s.ContentWarning, &s.Visibility,
-			&s.InReplyTo, &s.Sensitive, &s.CreatedAt, &username, &display, &avatar); err != nil {
+			&s.InReplyTo, &s.Sensitive, &s.CreatedAt, &edited, &username, &display, &avatar); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		s.Author = models.Author{URI: r.localPrefix + username, Username: username, Acct: username, DisplayName: display, Local: true, Avatar: avatar}
+		if edited.Valid {
+			t := edited.Time
+			s.EditedAt = &t
+		}
 		out[s.URI] = s
 	}
 	rows.Close()
 
 	rows, err = r.db.QueryContext(ctx, `SELECT n.uri, n.url, n.content, n.content_warning, n.visibility, n.in_reply_to,
-		n.is_sensitive, n.published, n.actor, COALESCE(a.preferred_username, ''), COALESCE(a.domain, ''), COALESCE(a.display_name, ''),
+		n.is_sensitive, n.published, n.edited_at, n.actor, COALESCE(a.preferred_username, ''), COALESCE(a.domain, ''), COALESCE(a.display_name, ''),
 		COALESCE(a.url, ''), COALESCE(a.avatar_url, '')
 		FROM remote_notes n LEFT JOIN remote_actors a ON a.id = n.actor WHERE n.uri IN (`+ph+`)`, args...)
 	if err != nil {
@@ -238,8 +243,9 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 	for rows.Next() {
 		s := &models.Status{}
 		var actor, username, domain, display, profile, avatar string
+		var edited sql.NullTime
 		if err := rows.Scan(&s.URI, &s.URL, &s.Content, &s.ContentWarning, &s.Visibility, &s.InReplyTo,
-			&s.Sensitive, &s.CreatedAt, &actor, &username, &domain, &display, &profile, &avatar); err != nil {
+			&s.Sensitive, &s.CreatedAt, &edited, &actor, &username, &domain, &display, &profile, &avatar); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -253,6 +259,10 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 		}
 		if s.URL == "" {
 			s.URL = s.URI
+		}
+		if edited.Valid {
+			t := edited.Time
+			s.EditedAt = &t
 		}
 		out[s.URI] = s
 	}
@@ -283,6 +293,41 @@ func (r *MariaStatusRepository) ByURIs(ctx context.Context, uris []string, viewe
 	}
 	if err := r.hydratePolls(ctx, out, found, viewer); err != nil {
 		return nil, err
+	}
+
+	// Pins (by the status author) and the viewer's bookmarks.
+	rows, err = r.db.QueryContext(ctx, `SELECT uri, actor FROM pins WHERE uri IN (`+fph+`)`, fargs...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var uri, actor string
+		if err := rows.Scan(&uri, &actor); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if s := out[uri]; s != nil && s.Author.URI == actor {
+			s.Pinned = true
+		}
+	}
+	rows.Close()
+	if viewer != "" {
+		rows, err = r.db.QueryContext(ctx, `SELECT uri FROM bookmarks WHERE actor = ? AND uri IN (`+fph+`)`,
+			append([]any{viewer}, fargs...)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var uri string
+			if err := rows.Scan(&uri); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if s := out[uri]; s != nil {
+				s.Bookmarked = true
+			}
+		}
+		rows.Close()
 	}
 
 	// Like / boost counts.

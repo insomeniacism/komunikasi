@@ -21,6 +21,7 @@ type Account struct {
 	CreatedAt    time.Time            `json:"created_at,omitzero"`
 	Relationship *models.Relationship `json:"relationship"`
 	Statuses     []*models.Status     `json:"statuses"`
+	Pinned       []*models.Status     `json:"pinned"`
 	Self         bool                 `json:"self"`
 	Locked       bool                 `json:"locked"`
 }
@@ -66,6 +67,12 @@ func (s *Service) Account(ctx context.Context, viewer *models.User, acct string,
 	}
 	if out.Statuses, err = s.hydrate(ctx, viewer, entries); err != nil {
 		return nil, err
+	}
+	out.Pinned = []*models.Status{}
+	if before.IsZero() && s.Collections != nil {
+		if out.Pinned, err = s.PinnedStatuses(ctx, viewer, t.URI); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
