@@ -70,6 +70,27 @@ func (s *Service) Account(ctx context.Context, viewer *models.User, acct string,
 	return out, nil
 }
 
+// backfillAfterFollow stores the followee's recent posts once a follow is
+// accepted, so the home timeline is not empty until they post again.
+func (s *Service) backfillAfterFollow(ctx context.Context, follower, followee string) {
+	user, err := s.localUser(ctx, follower)
+	if err != nil {
+		return
+	}
+	a, err := s.Actors.FindByID(ctx, followee)
+	if err != nil {
+		return
+	}
+	if s.Cache != nil {
+		_ = s.Cache.Delete(ctx, "outbox:fetched:"+a.ID)
+	}
+	go func() {
+		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		s.refreshOutbox(bctx, user, a)
+	}()
+}
+
 // refreshOutbox stores recent public notes from a remote outbox (rate-limited via cache).
 func (s *Service) refreshOutbox(ctx context.Context, viewer *models.User, a *models.RemoteActor) {
 	if a.OutboxURL == "" {

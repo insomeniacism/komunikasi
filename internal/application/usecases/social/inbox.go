@@ -152,7 +152,11 @@ func (s *Service) onFollowResponse(ctx context.Context, actor string, act incomi
 		return nil // we never asked
 	}
 	if act.Type == "Accept" {
-		return s.Follows.SetStatus(ctx, follower, actor, models.FollowAccepted)
+		if err := s.Follows.SetStatus(ctx, follower, actor, models.FollowAccepted); err != nil {
+			return err
+		}
+		s.backfillAfterFollow(ctx, follower, actor)
+		return nil
 	}
 	return s.Follows.Delete(ctx, follower, actor)
 }
