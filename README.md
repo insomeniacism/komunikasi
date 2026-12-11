@@ -16,7 +16,7 @@ internal/adapters        (HTTP controllers, ActivityPub JSON-LD presenter, Prome
 internal/application     (Repository/Service interfaces & UseCases: auth, timeline, posts)
         │
         ▼
-internal/entities        (Domain models & sentinel errors — zero external imports)
+internal/entities        (Domain models & sentinel errors, zero external imports)
 ```
 
 | Ring | `komunikasi-archived` (Next.js) | `komunikasi` (Go + Astro) |
@@ -30,12 +30,12 @@ internal/entities        (Domain models & sentinel errors — zero external impo
 ## Features
 
 - **Federation (ActivityPub)**: follow / unfollow local and remote accounts (Mastodon, Pleroma/Akkoma, Misskey, GoToSocial, …), signed delivery with retry queue, shared inbox, incoming `Create` / `Update` / `Delete` / `Like` / `EmojiReact` / `Announce` / `Undo` / `Accept` / `Reject` / `Block` / `Flag`.
-- **Timelines**: Following (home), Local, Federated, hashtags and direct messages — with "Load more" pagination.
+- **Timelines**: Following (home), Local, Federated, hashtags and direct messages, with "Load more" pagination.
 - **Notes**: visibility `public` / `unlisted` / `followers` / `direct`, content warnings, replies (also to remote notes), `@user@domain` mentions, `#hashtags`, up to 4 images with alt text and a sensitive flag, polls (2–4 options, single or multiple choice), delete (federated as `Delete`/`Tombstone`).
 - **Interactions**: like, boost, emoji reactions (Pleroma `EmojiReact`, Misskey reactions accepted), poll votes, thread view.
 - **Accounts**: avatars, locked accounts with follow requests, block (federated), mute, report (optionally forwarded to the remote server as `Flag`).
 - **Search**: accounts (`@user@domain` via WebFinger), notes, hashtags, note URLs; trending hashtags.
-- **Notifications**: follow, follow request, like, boost, reaction, mention, reply — with unread badge.
+- **Notifications**: follow, follow request, like, boost, reaction, mention, reply, with unread badge.
 - **Moderation**: roles (user / moderator / admin), report queue, suspend accounts, delete notes, domain blocks (incl. subdomains), relays, instance actor (`/actor`).
 - **Mastodon client API + OAuth 2.0**: use apps such as Tusky, Ivory, Elk, Phanpy or Mona (see below).
 
@@ -75,9 +75,9 @@ komunikasi-server admin unsuspend <username>
 
 ## API & ActivityPub Endpoints
 
-- `GET /healthz` — MariaDB & Redis readiness check
-- `GET /metrics` — Prometheus metrics (`komunikasi_http_requests_total`, Go & process collectors)
-- `GET /api/v1/instance` — domain, version, registration status (plus Mastodon instance fields)
+- `GET /healthz`: MariaDB & Redis readiness check
+- `GET /metrics`: Prometheus metrics (`komunikasi_http_requests_total`, Go & process collectors)
+- `GET /api/v1/instance`: domain, version, registration status (plus Mastodon instance fields)
 - Auth: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, `PATCH /api/v1/auth/me` (`display_name`, `bio`, `locked`), `POST /api/v1/auth/me/avatar` (multipart `file`)
 - Timelines: `GET /api/v1/timelines/home`, `GET /api/v1/timelines/public?local=1|0`, `GET /api/v1/timelines/tag?tag=`, `GET /api/v1/timelines/direct` (`before=<sort_at>`, `limit=`)
 - Notes: `POST /api/v1/posts` (`content`, `visibility`, `content_warning`, `in_reply_to` URI, `media_ids`, `sensitive`, `poll`), `GET /api/v1/posts/{id}`, `DELETE /api/v1/posts/{id}`, `GET /api/v1/statuses?uri=|id=` (status + thread)

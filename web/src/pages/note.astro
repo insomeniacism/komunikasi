@@ -4,7 +4,7 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 ---
 
-<Base title="Note — komunikasi">
+<Base title="Note · komunikasi">
   <header class="feed-header">
     <div class="feed-header-top">
       <a href="/" id="note-back" class="icon-btn" aria-label="Back"><Icon name="back" /></a>
@@ -37,7 +37,7 @@ import Icon from '../components/Icon.astro';
   api('/api/v1/statuses?' + query)
     .then(async (t) => {
       const s = t.status;
-      document.title = (s.author.display_name || s.author.username) + ': "' + s.content.slice(0, 60) + '" — komunikasi';
+      document.title = (s.author.display_name || s.author.username) + ': "' + s.content.slice(0, 60) + '" · komunikasi';
       if (t.ancestors?.length) await renderStatuses($('note-ancestors'), t.ancestors);
       await renderStatuses(view, [s], { large: true });
       if (t.descendants?.length) await renderStatuses($('note-replies'), t.descendants);

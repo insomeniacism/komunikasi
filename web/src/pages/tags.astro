@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 ---
 
-<Base title="Hashtag — komunikasi" active="search">
+<Base title="Hashtag · komunikasi" active="search">
   <header class="feed-header">
     <div class="feed-header-top">
       <a href="/search/" class="icon-btn" aria-label="Back"><Icon name="back" /></a>
@@ -21,7 +21,7 @@ import Icon from '../components/Icon.astro';
   const tag = (new URLSearchParams(location.search).get('tag') || '').replace(/^#/, '').toLowerCase();
   const list = $('tag-list');
   $('tag-title').textContent = '#' + tag;
-  document.title = '#' + tag + ' — komunikasi';
+  document.title = '#' + tag + ' · komunikasi';
   const url = '/api/v1/timelines/tag?tag=' + encodeURIComponent(tag);
 
   const page = pager(list, async (last) => {

@@ -136,7 +136,7 @@ func (c *Client) get(ctx context.Context, rawURL, accept string, signer *service
 }
 
 // SignRequest adds a draft-cavage HTTP Signature (rsa-sha256) over
-// (request-target), host and date — plus digest when the request has one —
+// (request-target), host and date (plus digest when the request has one)
 // as expected by Mastodon-compatible servers.
 func SignRequest(req *http.Request, signer *services.Signer) error {
 	key, err := parsePrivateKey(signer.PrivateKeyPEM)

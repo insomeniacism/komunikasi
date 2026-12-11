@@ -84,7 +84,7 @@ function mediaHTML(s) {
       return '<a class="media-item media-file" href="' + url + '" target="_blank" rel="noopener noreferrer">' + (alt || 'Attachment') + ' ↗</a>';
     })
     .join('');
-  const hide = s.sensitive ? '<button type="button" class="media-reveal" data-act="reveal">Sensitive media — show</button>' : '';
+  const hide = s.sensitive ? '<button type="button" class="media-reveal" data-act="reveal">Sensitive media: show</button>' : '';
   return '<div class="media-grid count-' + Math.min(list.length, 4) + (s.sensitive ? ' is-sensitive' : '') + '">' + items + hide + '</div>';
 }
 
@@ -252,7 +252,7 @@ export function emptyState(container, text) {
 
 /**
  * Render statuses and wire their actions. Options:
- *  empty, large, append, onReply(status) — default opens the composer on home.
+ *  empty, large, append, onReply(status); default opens the composer on home.
  */
 export async function renderStatuses(container, statuses, opts = {}) {
   const viewer = await me;

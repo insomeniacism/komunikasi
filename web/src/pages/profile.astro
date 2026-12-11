@@ -4,7 +4,7 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 ---
 
-<Base title="Profile — komunikasi" active="profile">
+<Base title="Profile · komunikasi" active="profile">
   <header class="feed-header">
     <div class="feed-header-top">
       <a href="/" class="icon-btn" aria-label="Back to home"><Icon name="back" /></a>
@@ -191,7 +191,7 @@ import Icon from '../components/Icon.astro';
     }
     const name = a.display_name || a.username;
     const handle = '@' + (a.local ? a.username + '@' + (info.account_domain || location.host) : a.acct);
-    document.title = name + ' (' + handle + ') — komunikasi';
+    document.title = name + ' (' + handle + ') · komunikasi';
     $('profile-title').textContent = name;
     $('profile-name').textContent = name;
     $('profile-handle').textContent = handle;
@@ -232,6 +232,6 @@ import Icon from '../components/Icon.astro';
 
   load().catch((err) => {
     const reason = err.message.replace(/^(resource not found|validation failed|forbidden):\s*/, '');
-    emptyState(list, err.status === 404 ? 'Not found — ' + reason : 'Could not load profile: ' + reason);
+    emptyState(list, err.status === 404 ? 'Not found: ' + reason : 'Could not load profile: ' + reason);
   });
 </script>

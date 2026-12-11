@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 ---
 
-<Base title="Moderation — komunikasi" active="admin">
+<Base title="Moderation · komunikasi" active="admin">
   <header class="feed-header">
     <div class="feed-header-top">
       <h1 class="feed-title grow">Moderation</h1>
@@ -174,7 +174,7 @@ import Base from '../layouts/Base.astro';
     const { items } = await api('/api/v1/admin/domain_blocks');
     $('domain-list').innerHTML = items.length
       ? items.map((b) =>
-          '<div class="mini-row"><span class="grow"><b>' + esc(b.domain) + '</b>' + (b.reason ? ' <span class="muted">— ' + esc(b.reason) + '</span>' : '') + '</span>' +
+          '<div class="mini-row"><span class="grow"><b>' + esc(b.domain) + '</b>' + (b.reason ? ' <span class="muted">· ' + esc(b.reason) + '</span>' : '') + '</span>' +
           '<button type="button" class="btn-outline btn-xs" data-unblock="' + esc(b.domain) + '">Unblock</button></div>').join('')
       : '<span class="muted">No blocked domains.</span>';
   }
