@@ -81,7 +81,8 @@ const {
                 <span>Moderation</span>
               </a>
               <button type="button" class="rail-item" data-theme-toggle>
-                <Icon name="sun" class="rail-icon" />
+                <Icon name="sun" class="rail-icon theme-icon-sun" />
+                <Icon name="moon" class="rail-icon theme-icon-moon" />
                 <span id="theme-label">Light mode</span>
               </button>
             </nav>
@@ -145,7 +146,8 @@ const {
             <span>Note</span>
           </button>
           <button type="button" class="mobile-nav-btn" data-theme-toggle data-auth="guest">
-            <Icon name="sun" />
+            <Icon name="sun" class="icon theme-icon-sun" />
+            <Icon name="moon" class="icon theme-icon-moon" />
             <span>Theme</span>
           </button>
           <a href="/notifications/" data-auth="user" class:list={['mobile-nav-btn hidden', { 'is-active': active === 'notifications' }]}>

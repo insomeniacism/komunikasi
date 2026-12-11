@@ -1,40 +1,44 @@
 :root,
 html[data-theme="dark"] {
-  --bg: #151d28;
-  --bg-elevated: #1b2533;
-  --bg-hover: rgba(255, 255, 255, 0.045);
-  --bg-header: rgba(21, 29, 40, 0.84);
-  --border: #2a3748;
-  --text: #eef3f9;
-  --text-muted: #8b9bb0;
-  --accent: #1d9bf0;
-  --accent-hover: #1a8cd8;
-  --accent-soft: rgba(29, 155, 240, 0.14);
-  --ok: #34d399;
-  --ok-soft: rgba(52, 211, 153, 0.14);
+  --bg: #161618;
+  --bg-elevated: #1f1f22;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-header: rgba(22, 22, 24, 0.84);
+  --border: #2e2e33;
+  --text: #ececee;
+  --text-muted: #9b9ba3;
+  --accent: #d4d4d8;
+  --accent-hover: #e8e8eb;
+  --accent-soft: rgba(212, 212, 216, 0.12);
+  --on-accent: #18181b;
+  --link: #e4e4e7;
+  --ok: #4ade80;
+  --ok-soft: rgba(74, 222, 128, 0.12);
   --warn: #fbbf24;
   --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --danger-soft: rgba(248, 113, 113, 0.12);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
 }
 
 html[data-theme="light"] {
   --bg: #ffffff;
-  --bg-elevated: #f7f9fb;
-  --bg-hover: rgba(15, 23, 42, 0.045);
+  --bg-elevated: #f5f5f6;
+  --bg-hover: rgba(24, 24, 27, 0.045);
   --bg-header: rgba(255, 255, 255, 0.86);
-  --border: #e5eaf0;
-  --text: #0f172a;
-  --text-muted: #5b6c82;
-  --accent: #0085ff;
-  --accent-hover: #0070d8;
-  --accent-soft: rgba(0, 133, 255, 0.1);
-  --ok: #059669;
-  --ok-soft: rgba(5, 150, 105, 0.1);
+  --border: #e4e4e7;
+  --text: #18181b;
+  --text-muted: #6b6b74;
+  --accent: #3f3f46;
+  --accent-hover: #27272a;
+  --accent-soft: rgba(63, 63, 70, 0.08);
+  --on-accent: #fafafa;
+  --link: #27272a;
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.1);
   --warn: #d97706;
   --danger: #dc2626;
   --danger-soft: rgba(220, 38, 38, 0.1);
-  --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow: 0 8px 24px rgba(24, 24, 27, 0.08);
 }
 
 *,
@@ -185,7 +189,7 @@ select {
   border-radius: 9999px;
   border: none;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   font-weight: 700;
   font-size: 14px;
   padding: 10px 18px;
@@ -719,8 +723,8 @@ a.avatar:hover {
 }
 
 .action-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
 }
 
 .empty-state {
@@ -1083,8 +1087,16 @@ a.avatar:hover {
 }
 
 .post-text a {
-  color: var(--accent);
+  color: var(--link);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--text-muted);
+  text-underline-offset: 2px;
   word-break: break-all;
+}
+
+.post-text a:hover {
+  text-decoration-color: currentColor;
 }
 
 .cw {
@@ -1115,21 +1127,12 @@ a.avatar:hover {
   background: var(--danger-soft);
 }
 
-.act-like.is-on svg {
-  fill: currentColor;
-}
-
 .act-bookmark.is-on,
 .act-bookmark:hover,
 .act-pin.is-on,
 .act-pin:hover {
   color: var(--accent);
   background: var(--accent-soft);
-}
-
-.act-bookmark.is-on svg,
-.act-pin.is-on svg {
-  fill: currentColor;
 }
 
 .post-edited {
@@ -1300,7 +1303,7 @@ a.avatar:hover {
   padding: 0 5px;
   border-radius: 9999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 700;
   line-height: 18px;
@@ -1898,4 +1901,10 @@ a.avatar:hover {
 #report-list {
   display: grid;
   gap: 12px;
+}
+
+/* Theme toggle shows the mode it switches to. */
+html[data-theme="dark"] .theme-icon-moon,
+html[data-theme="light"] .theme-icon-sun {
+  display: none;
 }

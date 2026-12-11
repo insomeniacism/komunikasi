@@ -1,3 +1,4 @@
+import { iconSVG } from './icons.js';
 // Shared client runtime: one small module, bundled and cached by Astro.
 
 export const $ = (id) => document.getElementById(id);
@@ -31,7 +32,7 @@ export const instance = api('/api/v1/instance').catch(() => ({}));
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
-const PALETTE = ['#0284c7', '#7c3aed', '#059669', '#d97706', '#e11d48', '#2563eb', '#0d9488'];
+const PALETTE = ['#52525b', '#57534e', '#475569', '#4b5563', '#5b5b66', '#44403c', '#3f4a56'];
 export function colorFor(str) {
   let hash = 0;
   for (const ch of str || '') hash = ch.charCodeAt(0) + ((hash << 5) - hash);
@@ -139,20 +140,7 @@ export const profilePath = (a) => '/@' + (a.acct || a.username).split('@').map(e
 export const statusPath = (s) =>
   s.local && s.id ? '/@' + encodeURIComponent(s.author.username) + '/' + encodeURIComponent(s.id) : '/notes/?uri=' + encodeURIComponent(s.uri);
 
-const ICONS = {
-  reply: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-  boost: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
-  like: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
-  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
-  bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
-  pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
-  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
-};
-export const icon = (name) =>
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  ICONS[name] + '</svg>';
+export const icon = (name, filled = false) => iconSVG(name, { filled });
 
 const URL_RE = /https?:\/\/[^\s<>"']+/g;
 const TAG_RE = /(^|[^\p{L}\p{N}_&\/#])#([\p{L}\p{N}_]{1,64})/gu;
@@ -220,7 +208,7 @@ function pollHTML(s, own) {
 function statusHTML(s, { large = false, viewer = null, showPinned = false } = {}) {
   const a = s.author;
   const own = viewer && a.local && a.username === viewer.username;
-  const pinnedTag = showPinned && s.pinned ? '<div class="boost-tag">' + icon('pin') + 'Pinned</div>' : '';
+  const pinnedTag = showPinned && s.pinned ? '<div class="boost-tag">' + icon('pin', true) + 'Pinned</div>' : '';
   const edited = s.edited_at
     ? '<button type="button" class="post-edited" data-act="history" title="Edited ' + esc(new Date(s.edited_at).toLocaleString()) + '">· edited</button>'
     : '';
@@ -243,15 +231,15 @@ function statusHTML(s, { large = false, viewer = null, showPinned = false } = {}
     edited + vis + '</div>' + reply + body + (s.content_warning ? '' : mediaHTML(s)) + pollHTML(s, own) + reactionsHTML(s) +
     '<div class="post-actions">' +
     '<button type="button" class="action-btn" data-act="reply" aria-label="Reply">' + icon('reply') + count(s.replies) + '</button>' +
-    '<button type="button" class="action-btn act-boost' + (s.boosted ? ' is-on' : '') + '" data-act="boost" aria-label="Boost" aria-pressed="' + s.boosted + '"' + (canBoost ? '' : ' disabled') + '>' + icon('boost') + count(s.boosts) + '</button>' +
-    '<button type="button" class="action-btn act-like' + (s.liked ? ' is-on' : '') + '" data-act="like" aria-label="Like" aria-pressed="' + s.liked + '">' + icon('like') + count(s.likes) + '</button>' +
-    '<button type="button" class="action-btn act-react" data-act="react-open" aria-label="React" title="React">☺+</button>' +
-    '<button type="button" class="action-btn act-bookmark' + (s.bookmarked ? ' is-on' : '') + '" data-act="bookmark" aria-label="Bookmark" title="Bookmark" aria-pressed="' + !!s.bookmarked + '">' + icon('bookmark') + '</button>' +
+    '<button type="button" class="action-btn act-boost' + (s.boosted ? ' is-on' : '') + '" data-act="boost" aria-label="Boost" aria-pressed="' + s.boosted + '"' + (canBoost ? '' : ' disabled') + '>' + icon('boost', s.boosted) + count(s.boosts) + '</button>' +
+    '<button type="button" class="action-btn act-like' + (s.liked ? ' is-on' : '') + '" data-act="like" aria-label="Like" aria-pressed="' + s.liked + '">' + icon('like', s.liked) + count(s.likes) + '</button>' +
+    '<button type="button" class="action-btn act-react" data-act="react-open" aria-label="React" title="React">' + icon('react') + '</button>' +
+    '<button type="button" class="action-btn act-bookmark' + (s.bookmarked ? ' is-on' : '') + '" data-act="bookmark" aria-label="Bookmark" title="Bookmark" aria-pressed="' + !!s.bookmarked + '">' + icon('bookmark', s.bookmarked) + '</button>' +
     '<button type="button" class="action-btn" data-act="copy" aria-label="Copy link">' + icon('link') + '</button>' +
-    (own && canBoost ? '<button type="button" class="action-btn act-pin' + (s.pinned ? ' is-on' : '') + '" data-act="pin" aria-label="' + (s.pinned ? 'Unpin from profile' : 'Pin to profile') + '" title="' + (s.pinned ? 'Unpin from profile' : 'Pin to profile') + '" aria-pressed="' + !!s.pinned + '">' + icon('pin') + '</button>' : '') +
+    (own && canBoost ? '<button type="button" class="action-btn act-pin' + (s.pinned ? ' is-on' : '') + '" data-act="pin" aria-label="' + (s.pinned ? 'Unpin from profile' : 'Pin to profile') + '" title="' + (s.pinned ? 'Unpin from profile' : 'Pin to profile') + '" aria-pressed="' + !!s.pinned + '">' + icon('pin', s.pinned) + '</button>' : '') +
     (own && s.id ? '<button type="button" class="action-btn" data-act="edit" aria-label="Edit" title="Edit">' + icon('edit') + '</button>' : '') +
     (own ? '<button type="button" class="action-btn act-delete" data-act="delete" aria-label="Delete">' + icon('trash') + '</button>' : '') +
-    (!s.local && safeURL(s.url) ? '<a class="action-btn" href="' + esc(safeURL(s.url)) + '" target="_blank" rel="noopener noreferrer nofollow" title="Open original">↗</a>' : '') +
+    (!s.local && safeURL(s.url) ? '<a class="action-btn" href="' + esc(safeURL(s.url)) + '" target="_blank" rel="noopener noreferrer nofollow" title="Open original" aria-label="Open original">' + icon('external') + '</a>' : '') +
     '</div></div></div></article>'
   );
 }

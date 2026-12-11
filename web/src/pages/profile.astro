@@ -156,7 +156,9 @@ import Icon from '../components/Icon.astro';
     if (next === 'notes') {
       list.onclick = null;
       const pinned = account.pinned || [];
-      await renderStatuses(list, [...pinned, ...account.statuses], {
+      const pinnedURIs = new Set(pinned.map((p) => p.uri));
+      const rest = account.statuses.filter((st) => st.boosted_by || !pinnedURIs.has(st.uri));
+      await renderStatuses(list, [...pinned, ...rest], {
         showPinned: true,
         empty: account.author.local ? 'No notes yet.' : 'No public notes fetched from this account yet.',
       });
